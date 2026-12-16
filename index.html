@@ -1,0 +1,199 @@
+ <!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>The Last Island</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@1,800&family=Barlow:wght@500;600&display=swap">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0c1f14">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="loadingScreen">
+  <div class="load-box">
+    <div class="load-tag">SURVIVAL HORROR • FPS</div>
+    <h1 class="load-title">THE LAST ISLAND</h1>
+    <p class="load-sub">SEMBILAN TAHUN</p>
+
+    <div class="load-track">
+      <div id="loadBar"></div>
+    </div>
+
+    <div class="load-meta">
+      <span id="loadStatus">Memeriksa grafis WebGL...</span>
+      <span id="loadPct">0%</span>
+    </div>
+
+    <p id="loadErr" class="load-err" hidden></p>
+  </div>
+</div>
+
+<main id="menu">
+  <h1>The Last Island</h1>
+  <p class="sub">Sembilan Tahun</p>
+  <div class="btns" id="mainBtns">
+    <button id="btnPlay" class="btn primary">Main</button>
+    <button id="btnSet" class="btn">Pengaturan</button>
+  </div>
+  <div class="btns" id="playOpts" hidden>
+    <button id="btnCont" class="btn primary">Lanjutkan</button>
+    <button id="btnNew" class="btn">Ulangi dari awal</button>
+    <button id="btnPlayBack" class="btn small">Kembali</button>
+    <p id="saveHint" class="hint"></p>
+  </div>
+</main>
+
+<section id="settings" hidden>
+  <div class="card">
+    <h2>Pengaturan</h2>
+    <div class="row">
+      <span class="lbl">Kualitas grafis</span>
+      <div class="seg" data-key="quality">
+        <button data-val="rendah">Rendah</button>
+        <button data-val="sedang">Sedang</button>
+        <button data-val="tinggi">Tinggi</button>
+        <button data-val="ultra">Ultra</button>
+      </div>
+    </div>
+    <div class="row">
+      <span class="lbl">Suasana menu</span>
+      <div class="seg" data-key="mood">
+        <button data-val="siang">Siang cerah</button>
+        <button data-val="senja">Senja berkabut</button>
+        <button data-val="mendung">Mendung</button>
+      </div>
+    </div>
+    <p class="hint">Ultra butuh HP kuat: ada bayangan, silau matahari, dan awan bergerak. Pilihanmu tersimpan otomatis.</p>
+    <button id="btnBack" class="btn primary small">Selesai</button>
+  </div>
+</section>
+
+<div id="hud" hidden>
+  <div id="look"></div>
+  <div id="crosshair"></div>
+  <div id="uw"></div>
+  <div id="glare"></div>
+  <div class="flare" id="fl1"></div><div class="flare" id="fl2"></div><div class="flare" id="fl3"></div>
+  <div id="hurt"></div>
+  <div id="fade"></div>
+  <div id="sub"></div>
+  <div id="dead">Kamu mati</div>
+  <button id="btnJump" class="rb"><i>⬆️</i><span>Lompat</span></button>
+  <button id="btnTool" class="rb sm"><i id="toolIcon">✋</i><span id="toolLbl">Tangan</span></button>
+  <button id="btnAct" class="rb big"><i id="actIcon">👊</i><span id="actLbl">Action</span></button>
+  <button id="btnProne" class="rb sm"><i>🛏️</i><span>Tiarap</span></button>
+  <button id="btnSit" class="rb sm"><i>🪑</i><span>Duduk</span></button>
+  <button id="btnDive" class="rb" hidden><i>⬇️</i><span>Selam</span></button>
+  <div id="joy"><div id="knob"></div></div>
+  <div id="inv">Gelondong: 0</div>
+  <div id="hpWrap"><div id="hpBar"></div></div>
+  <div id="compass" aria-label="Arah mata angin"><span id="compNeedle">&#9650;</span><span id="compDir">U</span></div>
+  <div id="quest"></div>
+  <div id="note"></div>
+  <div id="dlg"><div id="dlgName">Kakek</div><div id="dlgText"></div><div id="dlgChoices"></div></div>
+  <div id="swimTag">Berenang</div>
+
+  <button id="btnMenuToggle" class="hb" aria-label="Menu"><span></span><span></span><span></span></button>
+  <div id="hudMenuDrop" hidden>
+    <button id="btnTp" class="btn small">Ke tambang</button>
+    <button id="btnZ" class="btn small">Cari zombie</button>
+    <button id="btnExit" class="btn small">Keluar ke Menu</button>
+  </div>
+
+  <div id="forgeUI" hidden>
+    <div class="forge-card">
+      <h3 id="forgeTitle">Menempa Beliung</h3>
+      <p id="forgeDesc">Ikuti instruksi di bawah</p>
+      <div class="forge-bar">
+        <div id="forgeZone" class="forge-zone hot"></div>
+        <div id="forgeCursor"></div>
+      </div>
+      <div class="forge-prog"><div id="forgeFill"></div></div>
+      <div id="forgeStat">0%</div>
+      <div class="forge-actions">
+        <button id="forgeBtn" class="btn primary">TEKAN</button>
+        <button id="forgeClose" class="btn small">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="intro">
+  <div id="introBlack"></div>
+  <div id="introSub"></div>
+  <div id="introText"></div>
+  <div id="introFlash"></div>
+  <button id="introSkip" class="btn small">Lewati</button>
+</div>
+
+<div id="choiceOverlay" hidden>
+  <div class="choice-card">
+    <div class="choice-speaker">Kakek</div>
+    <p class="choice-line">"Cepat masuk! Biarkan aku sendiri di sini!"</p>
+    <div class="choice-btns">
+      <button id="btnEnd1" class="btn primary">Masuk ke dalam portal</button>
+      <button id="btnEnd2" class="btn">"Tidak! Aku tidak akan meninggalkanmu!"</button>
+    </div>
+  </div>
+</div>
+
+<div id="endingScreen" hidden>
+  <div class="credits-box">
+    <div id="endBadge" class="end-badge">ENDING 1</div>
+    <h2 id="endTitle" class="credits-title">Sembilan Tahun Berakhir</h2>
+    <div class="credits-list">
+      <div class="cr-group">
+        <div class="cr-role">Devloper ;</div>
+        <div class="cr-name">m.fay</div>
+      </div>
+      <div class="cr-group">
+        <div class="cr-role">Suport ;</div>
+        <div class="cr-name">anaya yunaris</div>
+        <div class="cr-name">my mom</div>
+      </div>
+      <div class="cr-group">
+        <div class="cr-role">penguji ;</div>
+        <div class="cr-name">chiki</div>
+        <div class="cr-name">keanu</div>
+      </div>
+    </div>
+    <p class="cr-thanks">terimakasih telah menamatkan game ini🥲</p>
+    <div id="endingStats" class="end-stats"></div>
+    <div class="end-actions">
+      <button id="endContinue" class="btn primary">Jelajah Bebas</button>
+      <button id="endMenu" class="btn small">Kembali ke Menu</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="rotate">Putar HP ke posisi landscape</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/main.js"></script>
+<script src="js/chunks.js"></script>
+<script src="js/places.js"></script>
+<script src="js/zombies.js"></script>
+<script src="js/fish.js"></script>
+<script src="js/story.js"></script>
+<script src="js/rocks.js"></script>
+<script src="js/npc.js"></script>
+<script src="js/forge.js"></script>
+<script src="js/game.js"></script>
+<script src="js/loading.js"></script>
+<script src="js/menu.js"></script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  });
+}
+</script>
+</body>
+</html>
