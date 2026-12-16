@@ -1,0 +1,399 @@
+// NPC Kakek: memberi kapak, misi berantai, mencari shotgun di kotak kuno, keluar lewat pintu, memimpin ke gua, dan berjaga di tambang.
+(function () {
+  var W = window.World, A = window.Chunks.at, M = window.Chunks.mine, $ = function (id) { return document.getElementById(id); };
+  var NEW = function () { return { axe: false, pick: false, shotgun: false, met: false, stage: 0, kills: 0, graveSeen: false }; };
+  var ST = NEW(), ctx = null, K = null, KX = 0, KZ = 0, KY = 0, talking = false, typ = null, lastKills = 0, lastTrack = null, giving = false, shown = false;
+  var shootCd = 0, flashT = 0, waitNoted = false, walkPh = 0, climaxFired = false, searching = false, searchT = 0, exitStep = 3;
+
+  // ---------- Model ----------
+  function part(parent, w, h, d, x, y, z, c, basic) {
+    var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), basic ? new THREE.MeshBasicMaterial({ color: c }) : new THREE.MeshLambertMaterial({ color: c }));
+    m.position.set(x, y, z); parent.add(m); return m;
+  }
+  function grp(parent, x, y, z) { var g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
+
+  // Kapak
+  function makeAxe() {
+    var g = new THREE.Group();
+    part(g, 0.04, 0.56, 0.04, 0, 0.2, 0, 0x7a5230);
+    part(g, 0.04, 0.13, 0.2, 0, 0.44, 0.08, 0x9aa0a6);
+    part(g, 0.05, 0.05, 0.07, 0, 0.44, -0.04, 0x6a7076);
+    return g;
+  }
+
+  // Beliung
+  function makePick() {
+    var g = new THREE.Group();
+    part(g, 0.04, 0.6, 0.04, 0, 0.2, 0, 0x7a5230);
+    part(g, 0.42, 0.05, 0.05, 0, 0.5, 0, 0x8a9096);
+    part(g, 0.06, 0.05, 0.07, -0.23, 0.47, 0, 0x6a7076); part(g, 0.06, 0.05, 0.07, 0.23, 0.47, 0, 0x6a7076);
+    part(g, 0.08, 0.08, 0.08, 0, 0.5, 0, 0x5a5f64);
+    return g;
+  }
+
+  // Shotgun klasik Kakek
+  function makeShotgun() {
+    var g = new THREE.Group();
+    part(g, 0.06, 0.1, 0.34, 0, 0, -0.14, 0x6b4326);       // popor kayu
+    part(g, 0.07, 0.1, 0.24, 0, 0.02, 0.12, 0x2d3035);      // badan besi
+    part(g, 0.045, 0.045, 0.56, 0, 0.045, 0.48, 0x1e2024);  // laras
+    part(g, 0.05, 0.045, 0.22, 0, 0.0, 0.38, 0x59361d);     // pompa kayu
+    var fl = part(g, 0.14, 0.14, 0.18, 0, 0.045, 0.82, 0xffd24a, true);
+    fl.visible = false;
+    g.flash = fl;
+    return g;
+  }
+
+  function buildKakek() {
+    var k = { root: new THREE.Group() }, skin = 0xd2a98a, hair = 0xe8e8e0, pant = 0x4a4a44;
+    k.hips = grp(k.root, 0, 0.92, 0);
+    part(k.hips, 0.32, 0.16, 0.2, 0, 0, 0, pant);
+    k.torso = grp(k.hips, 0, 0.08, 0); k.torso.rotation.x = 0.18;
+    part(k.torso, 0.38, 0.5, 0.22, 0, 0.25, 0, 0xcfc6a8);
+    part(k.torso, 0.4, 0.36, 0.24, 0, 0.3, 0, 0x6a5a45);
+    k.head = grp(k.torso, 0, 0.54, 0);
+    part(k.head, 0.07, 0.09, 0.07, 0, 0.03, 0, skin);
+    part(k.head, 0.21, 0.25, 0.22, 0, 0.2, 0, skin);
+    part(k.head, 0.06, 0.025, 0.02, -0.05, 0.25, 0.115, hair); part(k.head, 0.06, 0.025, 0.02, 0.05, 0.25, 0.115, hair);
+    part(k.head, 0.035, 0.025, 0.015, -0.05, 0.22, 0.115, 0x1a1512); part(k.head, 0.035, 0.025, 0.015, 0.05, 0.22, 0.115, 0x1a1512);
+    part(k.head, 0.04, 0.07, 0.04, 0, 0.18, 0.13, 0xc89a7c);
+    part(k.head, 0.2, 0.1, 0.06, 0, 0.1, 0.12, hair);
+    part(k.head, 0.23, 0.08, 0.23, 0, 0.33, -0.01, hair);
+    k.sA = grp(k.torso, 0.26, 0.46, 0); k.sB = grp(k.torso, -0.26, 0.46, 0);
+    [k.sA, k.sB].forEach(function (s, i) {
+      part(s, 0.1, 0.32, 0.1, 0, -0.16, 0, 0xcfc6a8);
+      var el = grp(s, 0, -0.32, 0); part(el, 0.085, 0.3, 0.085, 0, -0.15, 0, skin);
+      var hd = grp(el, 0, -0.3, 0); part(hd, 0.09, 0.1, 0.09, 0, -0.05, 0, skin);
+      if (i === 0) { k.eA = el; k.hA = hd; } else { k.eB = el; k.hB = hd; }
+    });
+    k.cane = part(k.hB, 0.035, 1.0, 0.035, 0, -0.35, 0.02, 0x6b4a2b);
+    k.axe = makeAxe(); k.axe.position.set(0, -0.12, 0.04); k.axe.rotation.x = Math.PI / 2; k.axe.visible = false; k.hA.add(k.axe);
+    k.shotgun = makeShotgun(); k.shotgun.position.set(-0.04, -0.05, 0.12); k.shotgun.rotation.set(0.35, 0, 0); k.shotgun.visible = false; k.hA.add(k.shotgun);
+    k.lA = grp(k.hips, 0.1, 0, 0); k.lB = grp(k.hips, -0.1, 0, 0);
+    [k.lA, k.lB].forEach(function (l) {
+      part(l, 0.15, 0.42, 0.16, 0, -0.21, 0, pant);
+      var kn = grp(l, 0, -0.42, 0); part(kn, 0.12, 0.42, 0.13, 0, -0.21, 0, pant); part(kn, 0.12, 0.07, 0.26, 0, -0.455, 0.06, 0x2b2420);
+    });
+    return k;
+  }
+
+  function homePos() {
+    var a = A.house, x = a.x + 2.4, z = a.z - 1.2;
+    var f = window.Places.floor(x, z, 1000);
+    return { x: x, z: z, y: f > -1e8 ? f : W.height(x, z) };
+  }
+
+  function posForStage() {
+    if (ST.stage === 7) return { x: M.x + 5.2, z: M.z + 11, y: W.height(M.x + 5.2, M.z + 11) };
+    if (ST.stage === 8) return { x: M.x + 1.4, z: M.z - 4, y: W.height(M.x, M.z) - 0.3 };
+    return homePos();
+  }
+
+  function show(v) {
+    if (v && !K) { K = buildKakek(); }
+    if (v && K) {
+      var hp = posForStage();
+      KX = hp.x; KZ = hp.z; KY = hp.y;
+      K.root.position.set(KX, KY, KZ);
+      if (window.Places && window.Places.chestOpen) window.Places.chestOpen(ST.shotgun);
+    }
+    if (!v) canTalkFlag = false;
+    if (K) { if (v && !K.root.parent) W.scene.add(K.root); else if (!v && K.root.parent) K.root.parent.remove(K.root); }
+    shown = v;
+  }
+
+  // ---------- Dialog ----------
+  function open() { talking = true; $('dlg').classList.add('on'); }
+  function close() { talking = false; typ = null; giving = false; searching = false; $('dlg').classList.remove('on'); $('dlgChoices').textContent = ''; }
+  function showChoices(opts) {
+    var box = $('dlgChoices'); box.textContent = '';
+    opts.forEach(function (o) {
+      var b = document.createElement('button'); b.className = 'btn small'; b.textContent = o.t;
+      b.addEventListener('click', o.f); box.appendChild(b);
+    });
+  }
+  function finishTyping() { typ.done = true; $('dlgText').textContent = typ.s; showChoices(typ.opts); }
+  function typeText(s, opts) { typ = { s: s, i: 0, opts: opts, done: false }; $('dlgText').textContent = ''; $('dlgChoices').textContent = ''; }
+  function say(lines, done, hook) {
+    var i = 0;
+    (function next() {
+      if (i >= lines.length) { if (done) done(); else close(); return; }
+      if (hook) hook(i);
+      var s = lines[i++];
+      typeText(s, [{ t: 'Lanjut', f: next }]);
+    })();
+  }
+
+  var NEED = 5, canTalkFlag = false;
+  function logsNow() { return ctx ? ctx.logs() : 0; }
+
+  function greeting() {
+    open();
+    say([
+      'Akhirnya kau datang juga, Nak...',
+      'Jangan takut. Aku bukan salah satu dari mereka. Pulau ini sudah berubah sejak sembilan tahun lalu.',
+      'Kau tidak akan bertahan tanpa ini. Ini kapak tuaku. Pakailah untuk menebang pohon... dan untuk membela diri.',
+      'Wajahmu... mengingatkanku pada seseorang. Seseorang yang sudah lama sekali.',
+      'Bicaralah denganku kapan saja kalau kau butuh sesuatu.'
+    ], function () { ST.met = true; close(); }, function (i) {
+      if (i === 2) giving = true;
+      if (i === 3) { giving = false; if (!ST.axe) { ST.axe = true; ctx.note('Kamu mendapat Kapak!'); } }
+    });
+  }
+
+  function hubLine() {
+    if (ST.stage === 9) return 'Pulau ini akhirnya menemukan kedamaiannya, Nak.';
+    if (ST.stage === 6) return 'Ayo, ikuti aku ke mulut gua tambang di utara!';
+    if (ST.stage === 7) return 'Cepat gali tanah di mulut gua itu, Nak! Aku akan menjagamu!';
+    if (ST.stage === 8) return 'Ayo masuk ke dalam gua bersama-sama. Aku berjaga di belakangmu.';
+    return 'Ada apa, Nak?';
+  }
+
+  function hub() {
+    var o = [];
+    o.push({ t: 'Siapa kamu?', f: function () { say(['Hanya orang tua yang terlalu lama tinggal di pulau ini. Panggil saja aku Kakek.', 'Dulu... aku seorang penambang. Sama sepertimu, mungkin.'], hub); } });
+    o.push({ t: 'Apa yang terjadi di sini?', f: function () { say(['Sembilan tahun lalu, sesuatu terjadi. Orang-orang berubah. Yang tersisa hanya kota yang kosong, kampung yang sepi, dan mereka yang berkeliaran.', 'Di utara, di bawah tebing, ada tambang tua. Jangan masuk sembarangan.'], hub); } });
+    var q = questOption(); if (q) o.push(q);
+    o.push({ t: 'Sampai nanti', f: function () { say(['Hati-hati di luar sana, Nak.'], close); } });
+    typeText(hubLine(), o);
+  }
+
+  function offer(lines, onYes, note) {
+    say(lines, function () {
+      typeText('Bagaimana, Nak?', [
+        { t: 'Aku terima', f: function () { onYes(); ctx.note(note); say(['Bagus. Hati-hati di luar sana.'], close); } },
+        { t: 'Nanti dulu', f: hub }
+      ]);
+    });
+  }
+
+  function reward(lines, next) {
+    ctx.heal();
+    say(lines.concat(['Ini, minumlah ramuan ini. Lukamu akan pulih.']), function () { ctx.note('Misi selesai! Nyawa pulih.'); next(); });
+  }
+
+  function questOption() {
+    var s = ST.stage;
+    if (s === 0) return { t: 'Ada yang bisa kubantu?', f: function () {
+      offer(['Kau lihat dermaga itu? Perahu kecil di sana sudah hampir lapuk.', 'Aku ingin membangun yang baru. Bawakan aku 5 gelondong kayu. Tebang pohon pakai kapakmu, lalu potong batangnya.'], function () { ST.stage = 1; }, 'Misi baru: Kumpulkan 5 gelondong kayu'); } };
+    if (s === 1) return logsNow() >= NEED
+      ? { t: 'Serahkan 5 gelondong kayu', f: function () { ctx.takeLogs(NEED); ST.stage = 2; reward(['Kayu yang bagus! Cukup untuk lunas perahu.'], hub); } }
+      : { t: 'Soal kayu tadi...', f: function () { say(['Kau baru punya ' + logsNow() + ' dari ' + NEED + ' gelondong. Tebang pohon, lalu potong batangnya jadi gelondong.'], hub); } };
+    if (s === 2) return { t: 'Ada tugas lain?', f: function () {
+      offer(['Kampung di barat dipenuhi mereka. Selama mereka berkeliaran, kita tidak bisa lewat.', 'Habisi 5 zombie. Pukul sampai jatuh, jangan biarkan mereka mengepungmu.'], function () { ST.stage = 3; ST.kills = 0; lastKills = Zombies.kills(); }, 'Misi baru: Habisi 5 zombie'); } };
+    if (s === 3) return ST.kills >= 5
+      ? { t: 'Zombie sudah kubereskan', f: function () { ST.stage = 4; reward(['Kau lebih kuat dari kelihatannya, Nak.'], hub); } }
+      : { t: 'Soal zombie tadi...', f: function () { say(['Baru ' + ST.kills + ' dari 5. Hati-hati, jangan sampai nyawamu habis.'], hub); } };
+    if (s === 4) return { t: 'Ada tugas lain?', f: function () {
+      offer([
+        'Sudah waktunya kita pergi ke tambang tua di utara.',
+        'Mulut gua itu tertutup timbunan tanah longsor. Kau butuh beliung untuk menggalinya.',
+        'Ini besi dan kayu dari persediaanku. Pergilah ke tempat menempa di belakang rumahku, tempa beliungmu, lalu kembalilah padaku.'
+      ], function () { ST.stage = 5; ctx.add('iron', 2); ctx.add('log', 2); }, 'Misi baru: Tempa beliung di belakang rumah Kakek (+2 Besi, +2 Gelondong)'); } };
+    if (s === 5) return ST.pick
+      ? { t: 'Beliungnya sudah jadi, Kek', f: function () {
+        say([
+          'Bagus sekali! Beliung itu cukup kuat untuk menembus timbunan tanah di mulut gua.',
+          'Tunggu sebentar... aku harus mencari senjata lamaku di dalam kotak kuno di belakangku.',
+          'Ketemu! Shotgun tua ini sudah lama kusimpan. Ayo ikuti aku!'
+        ], function () {
+          ST.stage = 6; ST.shotgun = true; searching = false; exitStep = 0; waitNoted = false;
+          ctx.note('Kakek mengambil shotgun dari kotak kuno! Ikuti Kakek keluar lewat pintu.');
+          close();
+        }, function (i) {
+          if (i === 1) {
+            searching = true; searchT = 0;
+            if (window.Places && window.Places.chestOpen) window.Places.chestOpen(true);
+          }
+          if (i === 2) { searching = false; ST.shotgun = true; }
+        }); } }
+      : { t: 'Soal beliung tadi...', f: function () { say(['Tempat menempa ada di belakang rumahku. Lelehkan besi di tungku, cetak, lalu dinginkan di bak air.', 'Setelah beliung jadi, kembalilah padaku.'], hub); } };
+    return null;
+  }
+
+  function talk() {
+    if (talking) return;
+    if (!ST.met) { greeting(); return; }
+    open(); hub();
+  }
+
+  function trackText() {
+    var s = ST.stage, n;
+    if (s === 1) { n = Math.min(logsNow(), NEED); return 'Misi: Kumpulkan 5 gelondong kayu (' + n + '/5)' + (n >= NEED ? ' - temui Kakek' : ''); }
+    if (s === 3) { n = Math.min(ST.kills, 5); return 'Misi: Habisi 5 zombie (' + n + '/5)' + (n >= 5 ? ' - temui Kakek' : ''); }
+    if (s === 5) return !ST.pick ? 'Misi: Tempa beliung di belakang rumah Kakek (Lelehkan → Cetak → Dinginkan)' : 'Misi: Kembali ke Kakek dan tunjukkan beliungmu';
+    if (s === 6) return 'Misi: Ikuti Kakek menuju mulut gua tambang';
+    if (s === 7) return 'Misi: Gali tanah di mulut gua (Kakek menjagamu dari zombie)';
+    if (s === 8) return 'Misi: Masuk ke dalam gua bersama Kakek dan temukan baterai biru';
+    return '';
+  }
+
+  function ang(a) { return Math.atan2(Math.sin(a), Math.cos(a)); }
+
+  function moveTowards(tx, tz, speed, dt) {
+    var dx = tx - KX, dz = tz - KZ, dist = Math.hypot(dx, dz);
+    if (dist < 0.25) return false;
+    var step = Math.min(dist, speed * dt);
+    KX += (dx / dist) * step;
+    KZ += (dz / dist) * step;
+    var fl = window.Places.floor(KX, KZ, KY + 1.2);
+    var inside = window.Places.inside(KX, KY, KZ);
+    KY = (inside && fl > -1e8) ? fl : Math.max(W.height(KX, KZ), fl);
+    K.root.position.set(KX, KY, KZ);
+    K.root.rotation.y += ang(Math.atan2(dx, dz) - K.root.rotation.y) * Math.min(1, dt * 8);
+    return true;
+  }
+
+  function guardShoot(dt) {
+    shootCd = Math.max(0, shootCd - dt);
+    flashT = Math.max(0, flashT - dt);
+    if (K.shotgun && K.shotgun.flash) K.shotgun.flash.visible = flashT > 0;
+    if (shootCd > 0 || !window.Zombies || !Zombies.shootNear) return;
+    var hitPos = Zombies.shootNear(KX, KZ, 30);
+    if (hitPos) {
+      shootCd = 1.45;
+      flashT = 0.09;
+      if (K.shotgun && K.shotgun.flash) K.shotgun.flash.visible = true;
+      K.root.rotation.y = Math.atan2(hitPos.x - KX, hitPos.z - KZ);
+      if (window.Sfx) { Sfx.tone(180, 42, 0.22, 0.3, 'sawtooth'); Sfx.tone(90, 28, 0.3, 0.2, 'square'); }
+    }
+  }
+
+  function update(p, dt, t, blocked) {
+    if (!shown || !K) return;
+    var dx = KX - p.x, dz = KZ - p.z, d = Math.sqrt(dx * dx + dz * dz);
+    if (d < 0.75 && d > 0.001) { p.x = KX - dx / d * 0.75; p.z = KZ - dz / d * 0.75; }
+
+    var a = A.house;
+    if (!ST.met && !talking && !blocked && Math.abs(p.x - a.x) < 5.7 && Math.abs(p.z - a.z) < 4.2 && Math.abs(p.y - 1.7 - KY) < 1.3) greeting();
+
+    var kk = Zombies.kills();
+    if (ST.stage === 3) ST.kills += Math.max(0, kk - lastKills);
+    lastKills = kk;
+
+    var walking = false;
+    if (searching) {
+      searchT += dt;
+      var cx0 = a.x + 3.1, cz0 = a.z - 1.85;
+      walking = moveTowards(cx0, cz0, 2.8, dt);
+      if (!walking) {
+        K.root.rotation.y += ang(Math.atan2((a.x + 3.5) - KX, (a.z - 2.6) - KZ) - K.root.rotation.y) * Math.min(1, dt * 8);
+      }
+    } else if (ST.stage === 6 && !blocked && !talking) {
+      // Keluar rumah lewat pintu depan (selatan), baru berjalan menuju mulut gua
+      if (exitStep === 0) {
+        walking = moveTowards(a.x, a.z + 2.2, 3.2, dt);
+        if (!walking || Math.hypot(KX - a.x, KZ - (a.z + 2.2)) < 0.4) exitStep = 1;
+      } else if (exitStep === 1) {
+        walking = moveTowards(a.x, a.z + 7.8, 3.4, dt);
+        if (!walking || Math.hypot(KX - a.x, KZ - (a.z + 7.8)) < 0.45) exitStep = 2;
+      } else if (exitStep === 2) {
+        walking = moveTowards(a.x + 9.0, a.z + 7.8, 3.8, dt);
+        if (!walking || Math.hypot(KX - (a.x + 9.0), KZ - (a.z + 7.8)) < 0.5) exitStep = 3;
+      } else {
+        var gx = M.x + 4.5, gz = M.z + 11;
+        var pdToGate = Math.hypot(p.x - gx, p.z - gz);
+        var kdToGate = Math.hypot(KX - gx, KZ - gz);
+        // Jika pemain memakai tombol teleport jauh di depan Kakek, Kakek ikut mendekat dengan wajar
+        if (d > 120 && pdToGate < kdToGate) {
+          KX = M.x + 4.5; KZ = M.z + 26; KY = W.height(KX, KZ);
+          K.root.position.set(KX, KY, KZ);
+        } else if (d > 10 && pdToGate > kdToGate) {
+          if (!waitNoted) { waitNoted = true; ctx.note('Kakek menunggu: "Ayo, ikuti aku ke gua di utara!"'); }
+        } else {
+          if (d <= 8) waitNoted = false;
+          var spd = d > 7 ? 2.4 : 4.5;
+          walking = moveTowards(gx, gz, spd, dt);
+        }
+        if (pdToGate < 20 && kdToGate < 12) {
+          ST.stage = 7;
+          Zombies.spawnAmbush(M.x, M.z + 22, 4);
+          ctx.note('Kakek: "Gali tanah di mulut gua! Aku akan menjagamu dari zombie!"');
+        }
+      }
+    } else if (ST.stage === 7 && !blocked) {
+      walking = moveTowards(M.x + 5.2, M.z + 11, 4.4, dt);
+      guardShoot(dt);
+      var gr = window.Places.graveSpot && window.Places.graveSpot();
+      if (gr && !ST.graveSeen && Math.hypot(p.x - gr.x, p.z - gr.z) < 3.8) {
+        ST.graveSeen = true;
+        ctx.note('Kamu menemukan sebuah tanda makam di dekat reruntuhan tanah...');
+      }
+      if (!ctx.blocked()) {
+        ST.stage = 8;
+        ctx.note('Mulut gua terbuka! Masuklah bersama Kakek.');
+      }
+    } else if (ST.stage === 8 && !blocked) {
+      var tx = Math.max(M.x - 3.2, Math.min(M.x + 3.2, p.x + 1.6));
+      var tz = Math.min(M.z + 2, p.z + 2.8);
+      if (Math.hypot(tx - KX, tz - KZ) > 1.2) walking = moveTowards(tx, tz, 4.5, dt);
+      guardShoot(dt);
+      var b = window.Places.battery();
+      if (b && !climaxFired && Math.hypot(p.x - b.x, p.z - b.z) < 4.5 && Math.abs(p.y - 1.7 - (b.y - 1.4)) < 1.8) {
+        climaxFired = true;
+        if (ctx.onClimax) ctx.onClimax();
+      }
+    }
+
+    var tt = trackText();
+    if (tt !== lastTrack) { lastTrack = tt; $('quest').textContent = tt; $('quest').style.display = tt ? 'block' : 'none'; }
+
+    if (talking) {
+      if (typ && !typ.done) { typ.i += dt * 32; if (Math.floor(typ.i) >= typ.s.length) finishTyping(); else $('dlgText').textContent = typ.s.slice(0, Math.floor(typ.i)); }
+      if (!searching) {
+        p.yaw += ang(Math.atan2(-dx, -dz) - p.yaw) * Math.min(1, dt * 5);
+        p.pitch += (0 - p.pitch) * Math.min(1, dt * 5);
+      }
+    }
+    canTalkFlag = d < 3.4 && !talking && !blocked && ST.met && ST.stage !== 8;
+
+    // Animasi badan, tangan, shotgun, & kaki
+    if (!walking && !searching) {
+      var want = d < 9 ? Math.atan2(p.x - KX, p.z - KZ) : K.root.rotation.y;
+      K.root.rotation.y += ang(want - K.root.rotation.y) * Math.min(1, dt * 2.5);
+    }
+    walkPh = walking ? walkPh + dt * 7 : 0;
+    var leg = walking ? Math.sin(walkPh) * 0.5 : 0;
+    K.lA.rotation.x = leg; K.lB.rotation.x = -leg;
+    K.torso.rotation.x = (searching && !walking ? 0.52 : 0.18) + Math.sin(t * 1.4) * 0.012;
+    K.head.rotation.x = (searching && !walking ? 0.25 : 0) + Math.sin(t * 0.9) * 0.03;
+
+    var talkAmt = talking && typ && !typ.done ? 1 : 0;
+    var holdGun = ST.shotgun;
+    var armA = searching ? (-1.25 + Math.sin(searchT * 7) * 0.22) : giving ? -1.15 : holdGun ? -0.95 : -0.1 + Math.sin(t * 3.1) * 0.12 * talkAmt - 0.25 * talkAmt;
+    var elbA = searching ? -0.45 : giving ? -0.25 : holdGun ? -0.35 : -0.3 - 0.2 * talkAmt;
+    K.sA.rotation.x += (armA - K.sA.rotation.x) * Math.min(1, dt * 8);
+    K.eA.rotation.x += (elbA - K.eA.rotation.x) * Math.min(1, dt * 8);
+    K.sB.rotation.x = searching ? -0.6 : holdGun ? -0.45 : -0.12;
+    K.axe.visible = giving;
+    K.shotgun.visible = holdGun && !giving && !searching;
+    K.cane.visible = !holdGun && !searching;
+  }
+
+  // ---------- Simpan / muat ----------
+  function save() { return { axe: ST.axe, pick: ST.pick, shotgun: ST.shotgun, met: ST.met, stage: ST.stage, kills: ST.kills, graveSeen: ST.graveSeen }; }
+  function load(o, legacy) {
+    ST = NEW();
+    climaxFired = false; waitNoted = false; searching = false; exitStep = 3;
+    if (legacy) { ST.axe = true; ST.met = true; }
+    else if (o) {
+      ST.axe = !!o.axe; ST.met = !!o.met; ST.stage = o.stage | 0; ST.kills = o.kills | 0;
+      ST.pick = o.pick !== undefined ? !!o.pick : ST.stage >= 6;
+      ST.shotgun = o.shotgun !== undefined ? !!o.shotgun : ST.stage >= 6;
+      ST.graveSeen = !!o.graveSeen;
+    }
+    close(); lastKills = Zombies.kills(); lastTrack = null;
+  }
+  function reset() { load(null, false); }
+
+  $('dlgText').addEventListener('click', function () { if (typ && !typ.done) finishTyping(); });
+
+  window.NPC = {
+    init: function (c) { ctx = c; }, show: show, update: update, talk: talk, busy: function () { return talking; },
+    canTalk: function () { return canTalkFlag; }, hasAxe: function () { return ST.axe; }, hasPick: function () { return ST.pick; },
+    givePick: function () { ST.pick = true; }, stage: function () { return ST.stage; },
+    completeEnding: function () { ST.stage = 9; ST.shotgun = false; climaxFired = false; searching = false; var hp = homePos(); KX = hp.x; KZ = hp.z; KY = hp.y; if (K) K.root.position.set(KX, KY, KZ); },
+    count: function (k) { return ctx ? ctx.count(k) : 0; }, take: function (k, n) { if (ctx) ctx.take(k, n); },
+    save: save, load: load, reset: reset, makeAxe: makeAxe, makePick: makePick, makeShotgun: makeShotgun, buildKakek: buildKakek
+  };
+})();
