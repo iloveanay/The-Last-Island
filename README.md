@@ -1,2 +1,2 @@
 # The-Last-Island
-the first game me
+the first my game
