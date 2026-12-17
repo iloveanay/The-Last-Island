@@ -289,3 +289,24 @@ h2{margin:0 0 12px;font-family:'Barlow Condensed',sans-serif;font-style:italic;f
 .end-stats{margin:0 0 14px;padding:8px 12px;border-radius:8px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);font-size:12.5px;color:#cfd8cc}
 .end-actions{display:flex;flex-direction:column;gap:8px}
 .end-actions .btn{margin:0}
+
+/* ===== Server Mabar Lobby (PeerJS) ===== */
+#lobbyScreen{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.68);padding:12px}
+#lobbyScreen[hidden]{display:none}
+.lobby-card{width:min(520px,92vw);max-height:94vh;overflow:auto;padding:18px 20px}
+.lobby-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+.lobby-input{flex:1;max-width:240px;padding:8px 12px;font:inherit;font-size:16px;color:#fff;background:#1a1c20;border:2px solid #444950;border-radius:6px;outline:none}
+.lobby-input:focus{border-color:var(--moss-lt)}
+.lobby-input.code{text-transform:uppercase;letter-spacing:.25em;text-align:center;font-weight:800;max-width:140px}
+.lobby-code-box{display:flex;align-items:center;justify-content:center;gap:12px;margin:10px 0;padding:10px 14px;background:rgba(79,143,58,.18);border:2px dashed var(--moss-lt);border-radius:8px;font-size:15px}
+.lobby-code-box strong{font-size:24px;letter-spacing:.22em;color:#ffd27d}
+.lobby-sub{margin:12px 0 6px;font-size:14px;color:#cfd8cc}
+.lobby-roles{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.role-btn{flex:1 1 130px;padding:9px 10px;font:inherit;font-size:14px;color:#fff;background:var(--stone-dk);border:2px solid #232528;border-radius:6px;cursor:pointer}
+.role-btn.on{background:var(--moss);border-color:var(--moss-lt);box-shadow:0 0 10px rgba(111,180,80,.45)}
+.role-btn:disabled{opacity:.38;cursor:not-allowed}
+.lobby-list{display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.lobby-item{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:6px;font-size:14px}
+.role-tag{color:#ffd27d;font-size:13px}
+.lobby-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+.lobby-actions .btn{margin:0;flex:1 1 140px}
