@@ -1,6 +1,6 @@
-// Pulau besar (~10 km²): terrain per chunk 64 m, hutan di sekitar pemain, tabrakan pohon
+// Pulau besar: bagian utara diperkecil, rumah -> kota 700 m, kota -> tepi tambang 500 m
 (function () {
-  var W = window.World, R = 2000, CS = 64, SEG = 24;
+  var W = window.World, R = 2000, ZN = 420, CS = 64, SEG = 24;
   var smallH = W.height, smallC = W.collide;
   var CFG = { rendah: { rc: 4, tr: 140, tsp: 9 }, sedang: { rc: 5, tr: 200, tsp: 8 }, tinggi: { rc: 6, tr: 260, tsp: 7 }, ultra: { rc: 7, tr: 280, tsp: 7 } };
   function ULT() { return Settings.data.quality === 'ultra'; }
@@ -13,22 +13,24 @@
   function ss(a, b, x) { var t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
 
   // Lokasi penting (utara = arah -z). Zona diratakan supaya bangunan bisa berdiri.
-  var MX = 250, MZ = -1430, WALL = -1480, MINE_Z = -1486;
-  var AT = { house: { x: -72, z: 1892 }, dock: { x: -50, z: 1918, len: 34 }, village: { x: -520, z: 1562 }, city: { x: 330, z: 150, r: 230 } };
+  var MX = 250, MZ = 692, WALL = 642, MINE_Z = 636;
+  var AT = { house: { x: -72, z: 1892 }, dock: { x: -50, z: 1918, len: 34 }, village: { x: -520, z: 1562 }, city: { x: 330, z: 1192, r: 230 } };
   var TP = [
     { n: 'rumah', x: -72, z: 1912, yaw: 0 }, { n: 'dermaga', x: -50, z: 1921, yaw: Math.PI },
-    { n: 'kampung', x: -520, z: 1672, yaw: 0 }, { n: 'kota', x: 330, z: 420, yaw: 0 }, { n: 'tambang', x: 250, z: -1448, yaw: 0 }
+    { n: 'kampung', x: -520, z: 1672, yaw: 0 }, { n: 'kota', x: 330, z: 1462, yaw: 0 }, { n: 'tambang', x: 250, z: 674, yaw: 0 }
   ];
 
-  // Tinggi dasar sebelum zona & tebing
+  // Tinggi dasar sebelum zona & tebing (sisi selatan tetap sama, sisi utara dipotong di sekitar ZN)
   function base(x, z) {
     var r = Math.sqrt(x * x + z * z) / R;
     var f = r >= 1 ? 0 : 1 - Math.pow(r, 6);
+    if (z < ZN + 220) f *= ss(ZN, ZN + 220, z);
     var n = Math.sin(x * 0.07) * Math.cos(z * 0.06) * 1.5 + Math.sin(x * 0.19 + z * 0.13) * 0.5 +
             Math.sin(x * 0.012 + 1) * Math.cos(z * 0.01) * 3 + Math.sin(x * 0.005 + z * 0.004) * 6 +
             Math.cos(z * 0.0031 - x * 0.0042) * 5;
-    var rise = 14 * ss(-0.15, 0.7, -z / R);
-    return f * Math.max(14 + n + rise, 8) - 4 - Math.max(0, r - 0.97) * 120;
+    var rise = 14 * ss(1450, 700, z);
+    var drop = Math.max(0, r - 0.97) * 120 + Math.max(0, ZN + 60 - z) * 0.4;
+    return f * Math.max(14 + n + rise, 8) - 4 - drop;
   }
 
   var zones = [
@@ -57,9 +59,9 @@
     return null;
   }
 
-  // Tinggi pulau: dataran bundar yang makin tinggi ke utara, tebing batu di tepi utara
+  // Tinggi pulau: dataran yang makin tinggi ke utara, tebing batu di tepi utara
   function height(x, z) {
-    var h = base(x, z), r = Math.sqrt(x * x + z * z) / R, i;
+    var h = base(x, z), i;
     for (i = 0; i < zones.length; i++) {
       var zn = zones[i];
       if (Math.abs(x - zn.x) > zn.r * 1.5 || Math.abs(z - zn.z) > zn.r * 1.5) continue;
@@ -69,7 +71,7 @@
     var caveCut = 1 - ss(5.0, 9.0, Math.abs(x - MX));
     var d = -z + (WALL - 8 * caveCut), m = 1 - ss(700, 1100, Math.abs(x));
     if (d > 0 && m > 0) {
-      var edge = Math.min(1, Math.max(0, (0.99 - r) / 0.04));
+      var edge = Math.min(1, Math.max(0, (z - ZN) / 90));
       h += (62 * ss(0, 45, d) + (Math.sin(x * 0.045) + Math.sin(x * 0.11 + z * 0.07)) * 2 * ss(0, 20, d)) * m * edge;
     }
     return h;
