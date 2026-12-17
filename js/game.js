@@ -154,7 +154,7 @@
     try { var s = JSON.parse(localStorage.getItem(SAVE_KEY)); return s && s.v === 1 ? s : null; } catch (e) { return null; }
   }
   function writeSave() {
-    if (!running || dead || intro || climax || ending) return;
+    if (!running || dead || intro || climax || ending || (window.Net && Net.active())) return;
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: hp, log: inv.log, iron: inv.iron, stone: inv.stone, ammo: inv.ammo, tool: tool, seen: mineSeen, chopped: Chunks.getChopped(), npc: NPC.save(), rocks: Rocks.save() }));
     } catch (e) {}
@@ -565,6 +565,7 @@
     Places.update(t);
     Zombies.update(p.x, p.y, p.z, dt, t, damage, stance === 2 ? 0.3 : stance === 1 ? 0.55 : 1);
     NPC.update(p, dt, t, !!(intro || cine || dead || climax || ending));
+    if (window.Net) Net.update(p, stance, dt);
     Story.updateAltar(t);
     Rocks.update(dt);
     updateAxe(dt);
@@ -575,16 +576,18 @@
   // ---------- Mulai & keluar ----------
   // mode 'continue' = lanjut dari simpanan; selain itu = permainan baru (adegan pembuka + animasi tambang diulang)
   function start(mode) {
+    var isMulti = mode === 'multi' && window.Net && Net.active();
     var sv = mode === 'continue' ? readSave() : null;
-    if (!sv) clearSave();
+    if (!sv && !isMulti) clearSave();
     Chunks.clearWorld();
     if (sv) Chunks.setChopped(sv.chopped);
     if (!grass) buildGrass();
     grass.visible = true;
-    var sp = sv ? [sv.x, sv.z] : [Chunks.mine.x, Chunks.mine.z - 20];
+    var mp = isMulti ? Net.spawnForRole() : null;
+    var sp = mp ? [mp[0], mp[1]] : (sv ? [sv.x, sv.z] : [Chunks.mine.x, Chunks.mine.z - 20]);
     Chunks.enable(sp[0], sp[1]);
-    p.x = sp[0]; p.z = sp[1]; p.yaw = sv ? sv.yaw : Math.PI; p.pitch = 0; p.vy = 0; p.swim = false; p.drop = 0;
-    p.y = sv && sv.y ? sv.y : (sv ? W.height(p.x, p.z) + 1.7 : Places.battery().y + 0.3);
+    p.x = sp[0]; p.z = sp[1]; p.yaw = mp ? mp[2] : (sv ? sv.yaw : Math.PI); p.pitch = 0; p.vy = 0; p.swim = false; p.drop = 0;
+    p.y = sv && sv.y ? sv.y : (isMulti || sv ? W.height(p.x, p.z) + 1.7 : Places.battery().y + 0.3);
     Fish.show(true, p.x, p.z);
     Zombies.show(true);
     if (!sv) Zombies.reset();
@@ -609,10 +612,11 @@
     $('hud').hidden = false;
     W.frame = frame;
     W.setMenuMode(false);
-    if (!sv) startIntro(); else endIntro();
+    if (!sv && !isMulti) startIntro(); else endIntro();
   }
   function stop() {
     writeSave();
+    if (window.Net) Net.leave();
     endIntro();
     running = false;
     W.frame = null;
