@@ -1,41 +1,252 @@
-// NPC Kakek: memberi kapak, misi berantai (termasuk mencari besi & perbekalan di kota), mencari shotgun di kotak kuno, keluar lewat pintu, memimpin ke gua, dan berjaga di tambang.
+// NPC Kakek + Bengkel dekat Bianglala (mini-game pintu macet tarik tambang, properti bengkel, 2 seng) + kotak obat & peluru kota.
 (function () {
   var W = window.World, A = window.Chunks.at, M = window.Chunks.mine, $ = function (id) { return document.getElementById(id); };
-  var NEW = function () { return { axe: false, pick: false, shotgun: false, met: false, stage: 0, kills: 0, graveSeen: false, crates: {} }; };
+  var NEW = function () { return { axe: false, pick: false, shotgun: false, met: false, stage: 0, kills: 0, graveSeen: false, crates: {}, doorOpen: false }; };
   var ST = NEW(), ctx = null, K = null, KX = 0, KZ = 0, KY = 0, talking = false, typ = null, lastKills = 0, lastTrack = null, giving = false, shown = false;
   var shootCd = 0, flashT = 0, waitNoted = false, walkPh = 0, climaxFired = false, searching = false, searchT = 0, exitStep = 3;
 
-  // ---------- Kotak Besi Tua & Perbekalan di Kota ----------
+  // ---------- Bengkel / Toko Tua dekat Bianglala (Kincir Angin) ----------
+  var shopGroup = new THREE.Group(), shopBuilt = false, shopSolids = [], doorMesh = null, doorSolid = null, doorPos = null;
+  var doorActive = false, doorProg = 0, doorRaf = null, doorLastT = 0;
+
+  function shopBox(parent, w, h, d, x, y, z, col, basic) {
+    var m = new THREE.Mesh(
+      new THREE.BoxGeometry(w, h, d),
+      basic ? new THREE.MeshBasicMaterial({ color: col }) : new THREE.MeshLambertMaterial({ color: col })
+    );
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  }
+
+  function addSolid(x0, y0, z0, x1, y1, z1) {
+    if (window.Places && Places.addBox) {
+      var s = Places.addBox(x0, y0, z0, x1, y1, z1);
+      shopSolids.push(s);
+      return s;
+    }
+    return null;
+  }
+
+  function buildWorkshop() {
+    if (shopBuilt) return;
+    shopBuilt = true;
+    var c = A.city;
+    // Bianglala ada di (c.x - 92, c.z + 46); bengkel ditempatkan tepat di depannya di lahan terbuka
+    var wx = c.x - 92, wz = c.z + 63, wy = W.height(wx, wz);
+    var W2 = 5.0, D2 = 4.0, H2 = 3.8; // ukuran 10 m x 8 m x 3.8 m
+
+    // Lantai beton bengkel
+    shopBox(shopGroup, W2 * 2, 0.16, D2 * 2, wx, wy + 0.08, wz, 0x52565a);
+    // Dinding belakang (utara)
+    shopBox(shopGroup, W2 * 2, H2, 0.35, wx, wy + H2 / 2, wz - D2, 0x6f685c);
+    addSolid(wx - W2, wy, wz - D2 - 0.25, wx + W2, wy + H2, wz - D2 + 0.25);
+    // Dinding kiri (barat) & kanan (timur)
+    shopBox(shopGroup, 0.35, H2, D2 * 2, wx - W2, wy + H2 / 2, wz, 0x6f685c);
+    addSolid(wx - W2 - 0.25, wy, wz - D2, wx - W2 + 0.25, wy + H2, wz + D2);
+    shopBox(shopGroup, 0.35, H2, D2 * 2, wx + W2, wy + H2 / 2, wz, 0x6f685c);
+    addSolid(wx + W2 - 0.25, wy, wz - D2, wx + W2 + 0.25, wy + H2, wz + D2);
+    // Dinding depan (selatan) kiri & kanan (celah pintu lebar 2.4 m di tengah)
+    shopBox(shopGroup, 3.8, H2, 0.35, wx - 3.1, wy + H2 / 2, wz + D2, 0x686256);
+    addSolid(wx - W2, wy, wz + D2 - 0.25, wx - 1.2, wy + H2, wz + D2 + 0.25);
+    shopBox(shopGroup, 3.8, H2, 0.35, wx + 3.1, wy + H2 / 2, wz + D2, 0x686256);
+    addSolid(wx + 1.2, wy, wz + D2 - 0.25, wx + W2, wy + H2, wz + D2 + 0.25);
+    // Ambang atas pintu
+    shopBox(shopGroup, 2.6, 1.0, 0.4, wx, wy + H2 - 0.5, wz + D2, 0x565048);
+    // Atap seng miring & papan nama toko/bengkel
+    var roof = shopBox(shopGroup, W2 * 2 + 1.0, 0.28, D2 * 2 + 1.0, wx, wy + H2 + 0.14, wz, 0x454a4f);
+    roof.rotation.x = 0.04;
+    shopBox(shopGroup, 4.6, 0.85, 0.18, wx, wy + H2 + 0.55, wz + D2 + 0.28, 0x9b4d2a);
+    shopBox(shopGroup, 3.9, 0.22, 0.22, wx, wy + H2 + 0.55, wz + D2 + 0.32, 0xffd27d, true);
+
+    // Pintu macet (bisa didobrak lewat mini-game tarik tambang)
+    var doorPivot = new THREE.Group();
+    doorPivot.position.set(wx - 1.2, wy, wz + D2);
+    var dPanel = shopBox(doorPivot, 2.4, 2.75, 0.22, 1.2, 1.38, 0, 0x4c3a2c);
+    shopBox(doorPivot, 2.42, 0.18, 0.26, 1.2, 0.7, 0, 0x2c2f33);
+    shopBox(doorPivot, 2.42, 0.18, 0.26, 1.2, 2.05, 0, 0x2c2f33);
+    shopBox(doorPivot, 0.14, 0.22, 0.36, 2.05, 1.35, 0.05, 0xd9a74a); // gagang pintu
+    shopGroup.add(doorPivot);
+    doorMesh = doorPivot;
+    doorPos = { x: wx, y: wy, z: wz + D2 };
+    if (!ST.doorOpen) {
+      doorSolid = addSolid(wx - 1.2, wy, wz + D2 - 0.25, wx + 1.2, wy + 2.8, wz + D2 + 0.25);
+    }
+
+    // Properti bengkel: meja kerja, rak besi, tumpukan ban bekas, knalpot, drum oli
+    // Meja kerja di dinding kiri
+    shopBox(shopGroup, 1.2, 0.9, 3.2, wx - 3.9, wy + 0.45, wz - 1.2, 0x6b4a2b);
+    shopBox(shopGroup, 1.3, 0.12, 3.4, wx - 3.9, wy + 0.94, wz - 1.2, 0x4a4e52);
+    // Rak besi di dinding kanan
+    shopBox(shopGroup, 0.9, 2.6, 0.12, wx + 3.9, wy + 1.3, wz - 2.6, 0x3b3f44);
+    shopBox(shopGroup, 0.9, 2.6, 0.12, wx + 3.9, wy + 1.3, wz - 0.2, 0x3b3f44);
+    shopBox(shopGroup, 0.9, 0.1, 2.6, wx + 3.9, wy + 0.9, wz - 1.4, 0x5c6268);
+    shopBox(shopGroup, 0.9, 0.1, 2.6, wx + 3.9, wy + 1.8, wz - 1.4, 0x5c6268);
+
+    // Ban bekas (torus hitam)
+    var tireMat = new THREE.MeshLambertMaterial({ color: 0x1b1d20 });
+    var tireGeo = new THREE.TorusGeometry(0.45, 0.16, 7, 14);
+    [[wx - 3.2, wy + 0.18, wz + 2.1], [wx - 3.2, wy + 0.5, wz + 2.1], [wx - 2.1, wy + 0.18, wz + 2.3], [wx + 3.4, wy + 0.48, wz + 2.0]].forEach(function (tp, idx) {
+      var tr = new THREE.Mesh(tireGeo, tireMat);
+      tr.position.set(tp[0], tp[1], tp[2]);
+      if (idx < 3) tr.rotation.x = Math.PI / 2;
+      else tr.rotation.y = 0.6;
+      shopGroup.add(tr);
+    });
+
+    // Knalpot mobil (pipa besi + tabung muffler)
+    var pipeMat = new THREE.MeshLambertMaterial({ color: 0x8e969e });
+    [[wx + 0.4, wy + 0.2, wz - 2.4, 0.3], [wx - 1.1, wy + 0.18, wz - 1.8, -0.5]].forEach(function (ep) {
+      var eg = new THREE.Group();
+      eg.position.set(ep[0], ep[1], ep[2]);
+      eg.rotation.y = ep[3];
+      var pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.9, 8), pipeMat);
+      pipe.rotation.z = Math.PI / 2; eg.add(pipe);
+      var muf = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.65, 8), new THREE.MeshLambertMaterial({ color: 0x5a5e63 }));
+      muf.rotation.z = Math.PI / 2; muf.position.x = -0.35; eg.add(muf);
+      shopGroup.add(eg);
+    });
+
+    // Drum oli
+    var drum = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 1.1, 10), new THREE.MeshLambertMaterial({ color: 0x2f5a78 }));
+    drum.position.set(wx + 3.6, wy + 0.55, wz - 3.0);
+    shopGroup.add(drum);
+
+    // Lampu redup dalam bengkel biar benda-benda jelas terlihat
+    var lamp = shopBox(shopGroup, 0.4, 0.12, 0.4, wx, wy + H2 - 0.18, wz, 0xffe4a0, true);
+    var pl = new THREE.PointLight(0xffdfb0, 0.75, 13, 1.5);
+    pl.position.set(wx, wy + H2 - 0.45, wz);
+    shopGroup.add(pl);
+    void dPanel; void lamp;
+  }
+
+  function syncDoor() {
+    if (!doorMesh) return;
+    doorMesh.rotation.y = ST.doorOpen ? -1.45 : 0;
+    if (ST.doorOpen && doorSolid && window.Places && Places.removeBox) {
+      Places.removeBox(doorSolid);
+      doorSolid = null;
+    }
+  }
+
+  // ---------- Mini-game Pintu Macet (Tarik Tambang / Tap Cepat) ----------
+  var ui = $('forgeUI'), fTitle = $('forgeTitle'), fDesc = $('forgeDesc'),
+      fZone = $('forgeZone'), fCursor = $('forgeCursor'), fFill = $('forgeFill'),
+      fBtn = $('forgeBtn'), fClose = $('forgeClose'), fStat = $('forgeStat');
+
+  function closeDoorGame() {
+    doorActive = false;
+    if (doorRaf) { cancelAnimationFrame(doorRaf); doorRaf = null; }
+    if (ui) ui.hidden = true;
+    var hud = $('hud');
+    if (hud) hud.classList.remove('forging');
+  }
+
+  function renderDoor() {
+    var v = Math.max(0, Math.min(100, doorProg));
+    if (fFill) fFill.style.width = v + '%';
+    if (fCursor) fCursor.style.left = v + '%';
+    if (fStat) fStat.textContent = 'Kekuatan dobrakan: ' + Math.round(v) + '%';
+  }
+
+  function doorLoop(now) {
+    if (!doorActive) return;
+    var dt = Math.min(0.05, (now - doorLastT) / 1000 || 0.016);
+    doorLastT = now;
+    // Seperti tarik tambang: kalau tidak ditekan cepat, progres turun kembali
+    doorProg = Math.max(0, doorProg - 16 * dt);
+    renderDoor();
+    doorRaf = requestAnimationFrame(doorLoop);
+  }
+
+  function openDoorGame() {
+    if (ST.doorOpen || !ui) return;
+    doorActive = true;
+    doorProg = 20;
+    fTitle.textContent = 'Pintu Bengkel Macet!';
+    fDesc.textContent = 'Tekan TARIK cepat-cepat seperti tarik tambang sampai 100%!';
+    fZone.style.left = '0%'; fZone.style.width = '100%';
+    fZone.className = 'forge-zone hot';
+    fFill.className = 'hot';
+    fBtn.textContent = '\uD83D\uDCAA TARIK PINTU';
+    ui.hidden = false;
+    var hud = $('hud');
+    if (hud) hud.classList.add('forging');
+    doorLastT = performance.now();
+    renderDoor();
+    doorRaf = requestAnimationFrame(doorLoop);
+  }
+
+  if (fBtn) {
+    fBtn.addEventListener('click', function () {
+      if (!doorActive) return;
+      doorProg = Math.min(100, doorProg + 12);
+      if (window.Sfx) Sfx.tone(150 + doorProg * 2, 90, 0.07, 0.14, 'square');
+      renderDoor();
+      if (doorProg >= 100) {
+        ST.doorOpen = true;
+        syncDoor();
+        closeDoorGame();
+        if (window.Sfx) { Sfx.tone(110, 40, 0.3, 0.25, 'sawtooth'); }
+        ctx.note('Pintu bengkel terbuka! Masuk dan ambil 2 lembar seng.');
+      }
+    });
+  }
+  if (fClose) fClose.addEventListener('click', function () { if (doorActive) closeDoorGame(); });
+
+  function doorTarget(px, pz, yaw) {
+    if (!shown || !doorPos || ST.doorOpen) return false;
+    var dx = doorPos.x - px, dz = doorPos.z - pz, d = Math.hypot(dx, dz);
+    if (d > 3.6) return false;
+    var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    return (dx * fx + dz * fz) / (d || 1) > 0.4 || d < 1.8;
+  }
+
+  // ---------- Lembaran Seng di Bengkel + Kotak Obat & Peluru di Kota ----------
   var lootGroup = new THREE.Group(), lootList = [], lootBuilt = false;
-  var LOOT_DEF = [
-    { id: 'iron1', kind: 'iron', dx: -23, dz: 161, lbl: 'Ambil Besi', icon: '\uD83D\uDD29', box: 0x7c5a3a, lid: 0xff8a2b, glow: 0xffb347 },
-    { id: 'iron2', kind: 'iron', dx: 23, dz: 23, lbl: 'Ambil Besi', icon: '\uD83D\uDD29', box: 0x7c5a3a, lid: 0xff8a2b, glow: 0xffb347 },
-    { id: 'med1', kind: 'med', dx: -69, dz: 115, lbl: 'Ambil Obat', icon: '\uD83D\uDC8A', box: 0xdce4dc, lid: 0x4caf50, glow: 0x7bed7e },
-    { id: 'ammo1', kind: 'ammo', dx: 69, dz: 115, lbl: 'Ambil Peluru', icon: '\uD83D\uDD2B', box: 0x3b4a56, lid: 0x4aa8ff, glow: 0x7ac5ff },
-    { id: 'ammo2', kind: 'ammo', dx: -23, dz: -69, lbl: 'Ambil Peluru', icon: '\uD83D\uDD2B', box: 0x3b4a56, lid: 0x4aa8ff, glow: 0x7ac5ff }
-  ];
 
   function buildLoot() {
     if (lootBuilt) return;
     lootBuilt = true;
     var c = A.city;
+    var wx = c.x - 92, wz = c.z + 63;
+    var LOOT_DEF = [
+      // 2 lembar seng di dalam bengkel (untuk MC menempa beliung)
+      { id: 'seng1', kind: 'iron', x: wx - 3.9, z: wz - 1.2, dy: 1.02, lbl: 'Ambil Seng', icon: '\uD83D\uDD29', glow: 0xffb347, isSheet: true },
+      { id: 'seng2', kind: 'iron', x: wx + 3.9, z: wz - 1.4, dy: 1.0, lbl: 'Ambil Seng', icon: '\uD83D\uDD29', glow: 0xffb347, isSheet: true },
+      // Kotak obat & peluru shotgun tetap ada di jalanan kota
+      { id: 'med1', kind: 'med', x: c.x - 69, z: c.z + 115, dy: 0, lbl: 'Ambil Obat', icon: '\uD83D\uDC8A', box: 0xdce4dc, lid: 0x4caf50, glow: 0x7bed7e },
+      { id: 'ammo1', kind: 'ammo', x: c.x + 69, z: c.z + 115, dy: 0, lbl: 'Ambil Peluru', icon: '\uD83D\uDD2B', box: 0x3b4a56, lid: 0x4aa8ff, glow: 0x7ac5ff },
+      { id: 'ammo2', kind: 'ammo', x: c.x - 23, z: c.z - 69, dy: 0, lbl: 'Ambil Peluru', icon: '\uD83D\uDD2B', box: 0x3b4a56, lid: 0x4aa8ff, glow: 0x7ac5ff }
+    ];
     LOOT_DEF.forEach(function (d) {
-      var x = c.x + d.dx, z = c.z + d.dz, y = W.height(x, z);
+      var y = W.height(d.x, d.z) + (d.dy || 0);
       var g = new THREE.Group();
-      g.position.set(x, y, z);
-      var body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.72), new THREE.MeshLambertMaterial({ color: d.box }));
-      body.position.y = 0.31; g.add(body);
-      var lid = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.14, 0.78), new THREE.MeshLambertMaterial({ color: d.lid }));
-      lid.position.y = 0.67; g.add(lid);
-      var strap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.66, 0.76), new THREE.MeshLambertMaterial({ color: 0x26282a }));
-      strap.position.set(-0.28, 0.34, 0); g.add(strap);
-      var strap2 = strap.clone(); strap2.position.x = 0.28; g.add(strap2);
-      var mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: d.glow }));
-      mark.position.y = 1.65; g.add(mark);
-      var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 6, 5), new THREE.MeshBasicMaterial({ color: d.glow, transparent: true, opacity: 0.35 }));
-      pole.position.y = 3.6; g.add(pole);
-      lootGroup.add(g);
-      lootList.push({ id: d.id, kind: d.kind, lbl: d.lbl, icon: d.icon, x: x, y: y, z: z, g: g, mark: mark, pole: pole });
+      g.position.set(d.x, y, d.z);
+      if (d.isSheet) {
+        // Lembaran seng bergelombang
+        for (var k = 0; k < 3; k++) {
+          var sh = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.04, 0.62), new THREE.MeshLambertMaterial({ color: k % 2 ? 0x9aa4ad : 0x7c8690 }));
+          sh.position.set(k * 0.05, 0.05 + k * 0.045, k * 0.04);
+          sh.rotation.y = 0.2 * k;
+          g.add(sh);
+        }
+        var mk = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), new THREE.MeshBasicMaterial({ color: d.glow }));
+        mk.position.y = 0.85; g.add(mk);
+        lootGroup.add(g);
+        lootList.push({ id: d.id, kind: d.kind, lbl: d.lbl, icon: d.icon, x: d.x, y: y, z: d.z, g: g, mark: mk, baseY: 0.85 });
+      } else {
+        shopBox(g, 1.0, 0.62, 0.72, 0, 0.31, 0, d.box);
+        shopBox(g, 1.06, 0.14, 0.78, 0, 0.67, 0, d.lid);
+        shopBox(g, 0.14, 0.66, 0.76, -0.28, 0.34, 0, 0x26282a);
+        shopBox(g, 0.14, 0.66, 0.76, 0.28, 0.34, 0, 0x26282a);
+        var mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: d.glow }));
+        mark.position.y = 1.65; g.add(mark);
+        var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 6, 5), new THREE.MeshBasicMaterial({ color: d.glow, transparent: true, opacity: 0.35 }));
+        pole.position.y = 3.6; g.add(pole);
+        lootGroup.add(g);
+        lootList.push({ id: d.id, kind: d.kind, lbl: d.lbl, icon: d.icon, x: d.x, y: y, z: d.z, g: g, mark: mark, baseY: 1.65 });
+      }
     });
   }
 
@@ -53,8 +264,9 @@
     for (var i = 0; i < lootList.length; i++) {
       var o = lootList[i];
       if (ST.crates[o.id]) continue;
+      if (o.kind === 'iron' && !ST.doorOpen) continue;
       var dx = o.x - px, dz = o.z - pz, d = Math.hypot(dx, dz);
-      if (d < 3.6 && d < bd) {
+      if (d < 3.4 && d < bd) {
         var dot = (dx * fx + dz * fz) / (d || 1);
         if (dot > 0.45 || d < 1.6) { bd = d; best = o; }
       }
@@ -70,7 +282,7 @@
     if (o.kind === 'iron') {
       ctx.add('iron', 1);
       var have = ctx.count('iron');
-      ctx.note(have >= 2 ? 'Besi tua lengkap (2/2)! Pulang ke belakang rumah Kakek untuk menempa beliung.' : 'Dapat 1 Besi Tua (' + have + '/2). Cari 1 lagi di kota!');
+      ctx.note(have >= 2 ? 'Seng lengkap (2/2)! Pulang ke belakang rumah Kakek untuk menempa beliung.' : 'Dapat 1 Lembar Seng (' + have + '/2). Cari 1 lagi di bengkel!');
     } else if (o.kind === 'med') {
       if (ctx.healAmount) ctx.healAmount(50); else ctx.heal();
       ctx.note('Kotak Obat dibuka! Nyawa pulih +50 HP.');
@@ -167,11 +379,16 @@
   function show(v) {
     if (v && !K) { K = buildKakek(); }
     if (v) {
+      buildWorkshop();
+      syncDoor();
       buildLoot();
       syncLoot();
+      if (!shopGroup.parent) W.scene.add(shopGroup);
       if (!lootGroup.parent) W.scene.add(lootGroup);
-    } else if (lootGroup.parent) {
-      lootGroup.parent.remove(lootGroup);
+    } else {
+      closeDoorGame();
+      if (shopGroup.parent) shopGroup.parent.remove(shopGroup);
+      if (lootGroup.parent) lootGroup.parent.remove(lootGroup);
     }
     if (v && K) {
       var hp = posForStage();
@@ -270,9 +487,9 @@
       offer([
         'Sudah waktunya kita pergi ke tambang tua di utara.',
         'Mulut gua itu tertutup timbunan tanah longsor. Kau butuh beliung untuk menggalinya.',
-        'Sayangnya stok besiku sudah habis. Pergilah ke kota di utara dan cari 2 besi tua di kotak berwarna oranye.',
-        'Kalau menemukan kotak obat (hijau) atau peluru shotgun (biru) di kota, ambil juga untuk kita! Ini 2 kayu dari persediaanku.'
-      ], function () { ST.stage = 5; ctx.add('log', 2); }, 'Misi baru: Cari 2 Besi Tua di kota (+2 Gelondong)'); } };
+        'Pergilah ke bengkel tua dekat bianglala di kota. Pintunya macet—dobrak sekuat tenaga!',
+        'Di dalam, ambil 2 lembar seng di antara ban dan knalpot bekas. Ambil juga kotak obat (hijau) atau peluru (biru) di kota kalau ketemu! Ini 2 kayu dari persediaanku.'
+      ], function () { ST.stage = 5; ctx.add('log', 2); }, 'Misi baru: Cari 2 Lembar Seng di bengkel dekat bianglala (+2 Kayu)'); } };
     if (s === 5) return ST.pick
       ? { t: 'Beliungnya sudah jadi, Kek', f: function () {
         say([
@@ -292,8 +509,8 @@
         }); } }
       : { t: 'Soal beliung tadi...', f: function () {
         var ir = ctx.count('iron');
-        if (ir < 2) say(['Kau baru menemukan ' + ir + ' dari 2 besi tua. Cari kotak oranye bercahaya di jalanan kota di utara!', 'Jangan lupa ambil kotak obat dan peluru kalau menemukannya.'], hub);
-        else say(['Besimu sudah lengkap! Pergilah ke tempat menempa di belakang rumahku: lelehkan besi, cetak, lalu dinginkan di bak air.', 'Setelah beliung jadi, kembalilah padaku.'], hub);
+        if (ir < 2) say(['Kau baru punya ' + ir + ' dari 2 lembar seng. Cek bengkel tua tepat di dekat bianglala di kota!', 'Kalau pintunya macet, tekan cepat-cepat sampai terbuka.'], hub);
+        else say(['Sengmu sudah lengkap! Pergilah ke tempat menempa di belakang rumahku: lelehkan, cetak, lalu dinginkan di bak air.', 'Setelah beliung jadi, kembalilah padaku.'], hub);
       } };
     return null;
   }
@@ -311,7 +528,7 @@
     if (s === 5) {
       if (ST.pick) return 'Misi: Kembali ke Kakek dan tunjukkan beliungmu';
       var ir = ctx ? Math.min(2, ctx.count('iron')) : 0;
-      if (ir < 2) return 'Misi: Cari besi tua di kota (' + ir + '/2) - kotak oranye';
+      if (ir < 2) return 'Misi: Ambil seng di bengkel dekat bianglala (' + ir + '/2)';
       return 'Misi: Tempa beliung di belakang rumah Kakek (Lelehkan → Cetak → Dinginkan)';
     }
     if (s === 6) return 'Misi: Ikuti Kakek menuju mulut gua tambang';
@@ -360,7 +577,7 @@
         var lo = lootList[li];
         if (!lo.g.visible) continue;
         lo.mark.rotation.y = t * 2.2 + li;
-        lo.mark.position.y = 1.65 + Math.sin(t * 2.8 + li) * 0.22;
+        lo.mark.position.y = lo.baseY + Math.sin(t * 2.8 + li) * 0.2;
       }
     }
     var dx = KX - p.x, dz = KZ - p.z, d = Math.sqrt(dx * dx + dz * dz);
@@ -382,7 +599,6 @@
         K.root.rotation.y += ang(Math.atan2((a.x + 3.5) - KX, (a.z - 2.6) - KZ) - K.root.rotation.y) * Math.min(1, dt * 8);
       }
     } else if (ST.stage === 6 && !blocked && !talking) {
-      // Keluar rumah lewat pintu depan (selatan), baru berjalan menuju mulut gua
       if (exitStep === 0) {
         walking = moveTowards(a.x, a.z + 2.2, 3.2, dt);
         if (!walking || Math.hypot(KX - a.x, KZ - (a.z + 2.2)) < 0.4) exitStep = 1;
@@ -396,7 +612,6 @@
         var gx = M.x + 4.5, gz = M.z + 11;
         var pdToGate = Math.hypot(p.x - gx, p.z - gz);
         var kdToGate = Math.hypot(KX - gx, KZ - gz);
-        // Jika pemain memakai tombol teleport jauh di depan Kakek, Kakek ikut mendekat dengan wajar
         if (d > 120 && pdToGate < kdToGate) {
           KX = M.x + 4.5; KZ = M.z + 26; KY = W.height(KX, KZ);
           K.root.position.set(KX, KY, KZ);
@@ -473,7 +688,7 @@
   }
 
   // ---------- Simpan / muat ----------
-  function save() { return { axe: ST.axe, pick: ST.pick, shotgun: ST.shotgun, met: ST.met, stage: ST.stage, kills: ST.kills, graveSeen: ST.graveSeen, crates: ST.crates }; }
+  function save() { return { axe: ST.axe, pick: ST.pick, shotgun: ST.shotgun, met: ST.met, stage: ST.stage, kills: ST.kills, graveSeen: ST.graveSeen, crates: ST.crates, doorOpen: ST.doorOpen }; }
   function load(o, legacy) {
     ST = NEW();
     climaxFired = false; waitNoted = false; searching = false; exitStep = 3;
@@ -484,8 +699,11 @@
       ST.shotgun = o.shotgun !== undefined ? !!o.shotgun : ST.stage >= 6;
       ST.graveSeen = !!o.graveSeen;
       ST.crates = o.crates && typeof o.crates === 'object' ? o.crates : {};
+      ST.doorOpen = !!o.doorOpen;
     }
+    syncDoor();
     syncLoot();
+    closeDoorGame();
     close(); lastKills = Zombies.kills(); lastTrack = null;
   }
   function reset() { load(null, false); }
@@ -496,6 +714,7 @@
     init: function (c) { ctx = c; }, show: show, update: update, talk: talk, busy: function () { return talking; },
     canTalk: function () { return canTalkFlag; }, hasAxe: function () { return ST.axe; }, hasPick: function () { return ST.pick; },
     givePick: function () { ST.pick = true; }, stage: function () { return ST.stage; },
+    doorTarget: doorTarget, openDoor: openDoorGame, doorBusy: function () { return doorActive; },
     lootTarget: lootTarget, takeLoot: takeLoot,
     completeEnding: function () { ST.stage = 9; ST.shotgun = false; climaxFired = false; searching = false; var hp = homePos(); KX = hp.x; KZ = hp.z; KY = hp.y; if (K) K.root.position.set(KX, KY, KZ); },
     count: function (k) { return ctx ? ctx.count(k) : 0; }, take: function (k, n) { if (ctx) ctx.take(k, n); },
