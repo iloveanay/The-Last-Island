@@ -8,7 +8,7 @@
     ultra: [[0, 32, 0.45, 1], [32, 75, 1.1, 1.5], [75, 120, 2.2, 2.2]]
   };
   var p = { x: 0, y: 0, z: 0, vy: 0, yaw: Math.PI, pitch: 0, swim: false, drop: 0 };
-  var mv = { x: 0, y: 0 }, jump = false, dive = false, chop = false, cd = 0, kick = 0, inv = { log: 0, iron: 0, stone: 0 }, running = false;
+  var mv = { x: 0, y: 0 }, jump = false, dive = false, chop = false, cd = 0, kick = 0, inv = { log: 0, iron: 0, stone: 0, ammo: 0 }, running = false;
   var hp = 100, hitCd = 0, hurtT = 0, lastHurt = 0, dead = false, mineSeen = false, cine = null, intro = null, climax = null, ending = null, saveT = 0, stance = 0, camDrop = 0, actDown = false, actPress = false, lastAct = null;
   var tool = 'hand', hadAxe = false, hadPick = false;
   var grass, gc, gcx = 1e9, gcz = 1e9, gu = { value: 0 };
@@ -156,7 +156,7 @@
   function writeSave() {
     if (!running || dead || intro || climax || ending) return;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: hp, log: inv.log, iron: inv.iron, stone: inv.stone, tool: tool, seen: mineSeen, chopped: Chunks.getChopped(), npc: NPC.save(), rocks: Rocks.save() }));
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 1, x: p.x, y: p.y, z: p.z, yaw: p.yaw, hp: hp, log: inv.log, iron: inv.iron, stone: inv.stone, ammo: inv.ammo, tool: tool, seen: mineSeen, chopped: Chunks.getChopped(), npc: NPC.save(), rocks: Rocks.save() }));
     } catch (e) {}
   }
   function clearSave() { try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('tli_mine_seen'); } catch (e) {} }
@@ -479,12 +479,14 @@
     if (hasPick && !hadPick) { hadPick = true; tool = 'pick'; updTool(); }
 
     cd -= dt; hitCd -= dt; kick = Math.max(0, kick - dt * 0.5);
-    // satu tombol Action terpadu: bicara, menempa beliung, batu, tebang kayu, atau pukul zombie
+    // satu tombol Action terpadu: bicara, kotak kota, menempa beliung, batu, tebang kayu, atau pukul zombie
     var tg = p.swim ? null : Chunks.target(p.x, p.z, p.yaw),
         rk = p.swim ? null : Rocks.target(p.x, p.y - camDrop, p.z, p.yaw, p.pitch),
         fg = (!p.swim && window.Forge) ? Forge.target(p.x, p.z, p.yaw) : null,
-        act = NPC.canTalk() ? 'talk' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit')));
+        lt = (!p.swim && NPC.lootTarget) ? NPC.lootTarget(p.x, p.z, p.yaw) : null,
+        act = NPC.canTalk() ? 'talk' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit'))));
     var al = act === 'talk' ? '\uD83D\uDCAC|Bicara'
+      : act === 'loot' ? (lt.icon + '|' + lt.lbl)
       : act === 'forge' ? (fg.icon + '|' + fg.lbl)
       : act === 'rock' ? (!hasPick ? '\u26D4|Butuh beliung' : tool === 'pick' ? '\u26CF\uFE0F|Gali Tanah' : '\u26CF\uFE0F|Pilih Beliung')
       : act === 'chop' ? (!hasAxe ? '\u26D4|Butuh kapak' : tool === 'axe' ? '\uD83E\uDE93|' + (tg.kind === 'tree' ? 'Tebang ' : 'Potong ') + tg.left : '\uD83E\uDE93|Pilih Kapak')
@@ -503,6 +505,7 @@
     }
 
     if (act === 'talk' && actPress) NPC.talk();
+    else if (act === 'loot' && actPress) NPC.takeLoot(lt);
     else if (act === 'forge' && actPress) Forge.open(fg.k);
     else if (act === 'rock' && actDown && cd <= 0) {
       if (!hasPick) note('Tanah ini terlalu padat. Kamu butuh beliung. Temui Kakek.');
@@ -591,7 +594,7 @@
     Rocks.show(true); Rocks.setup(sv ? sv.rocks : null, !!(sv && sv.rocks === undefined && sv.npc && sv.npc.stage >= 6));
     Story.showAltar(NPC.stage() < 9);
     climax = null; ending = null; $('choiceOverlay').hidden = true; $('endingScreen').hidden = true;
-    hp = sv && sv.hp > 0 ? sv.hp : 100; inv.log = sv ? (sv.log || 0) : 0; inv.iron = sv ? (sv.iron || 0) : 0; inv.stone = sv ? (sv.stone || 0) : 0;
+    hp = sv && sv.hp > 0 ? sv.hp : 100; inv.log = sv ? (sv.log || 0) : 0; inv.iron = sv ? (sv.iron || 0) : 0; inv.stone = sv ? (sv.stone || 0) : 0; inv.ammo = sv ? (sv.ammo || 0) : 0;
     updInv();
     dead = false; updateHp(); $('dead').classList.remove('on');
     cine = null; $('fade').style.opacity = 0; $('sub').style.opacity = 0;
@@ -653,7 +656,7 @@
   Settings.onChange(function (k) { if (k === 'quality' && grass) buildGrass(); });
   // ---------- Kapak & Beliung di layar + pesan singkat + penghubung NPC ----------
   var axeVM = null, pickVM = null, axeS = 0, noteT = 0;
-  function updInv() { $('inv').textContent = 'Gelondong: ' + inv.log + (inv.iron ? '  Besi: ' + inv.iron : '') + (inv.stone ? '  Batu: ' + inv.stone : ''); }
+  function updInv() { $('inv').textContent = 'Gelondong: ' + inv.log + (inv.iron ? '  Besi: ' + inv.iron : '') + (inv.stone ? '  Batu: ' + inv.stone : '') + (inv.ammo ? '  Peluru: ' + inv.ammo : ''); }
   function note(msg) {
     var n = $('note'); n.textContent = msg; n.style.opacity = 1;
     clearTimeout(noteT); noteT = setTimeout(function () { n.style.opacity = 0; }, 2800);
@@ -686,6 +689,7 @@
     take: function (k, n) { inv[k] = Math.max(0, (inv[k] || 0) - n); updInv(); },
     blocked: function () { return Rocks.blocked(); },
     heal: function () { hp = 100; updateHp(); },
+    healAmount: function (n) { hp = Math.min(100, hp + n); updateHp(); },
     onClimax: startClimax,
     note: note
   });
