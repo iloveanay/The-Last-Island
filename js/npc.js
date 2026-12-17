@@ -1,9 +1,84 @@
-// NPC Kakek: memberi kapak, misi berantai, mencari shotgun di kotak kuno, keluar lewat pintu, memimpin ke gua, dan berjaga di tambang.
+// NPC Kakek: memberi kapak, misi berantai (termasuk mencari besi & perbekalan di kota), mencari shotgun di kotak kuno, keluar lewat pintu, memimpin ke gua, dan berjaga di tambang.
 (function () {
   var W = window.World, A = window.Chunks.at, M = window.Chunks.mine, $ = function (id) { return document.getElementById(id); };
-  var NEW = function () { return { axe: false, pick: false, shotgun: false, met: false, stage: 0, kills: 0, graveSeen: false }; };
+  var NEW = function () { return { axe: false, pick: false, shotgun: false, met: false, stage: 0, kills: 0, graveSeen: false, crates: {} }; };
   var ST = NEW(), ctx = null, K = null, KX = 0, KZ = 0, KY = 0, talking = false, typ = null, lastKills = 0, lastTrack = null, giving = false, shown = false;
   var shootCd = 0, flashT = 0, waitNoted = false, walkPh = 0, climaxFired = false, searching = false, searchT = 0, exitStep = 3;
+
+  // ---------- Kotak Besi Tua & Perbekalan di Kota ----------
+  var lootGroup = new THREE.Group(), lootList = [], lootBuilt = false;
+  var LOOT_DEF = [
+    { id: 'iron1', kind: 'iron', dx: -23, dz: 161, lbl: 'Ambil Besi', icon: '\uD83D\uDD29', box: 0x7c5a3a, lid: 0xff8a2b, glow: 0xffb347 },
+    { id: 'iron2', kind: 'iron', dx: 23, dz: 23, lbl: 'Ambil Besi', icon: '\uD83D\uDD29', box: 0x7c5a3a, lid: 0xff8a2b, glow: 0xffb347 },
+    { id: 'med1', kind: 'med', dx: -69, dz: 115, lbl: 'Ambil Obat', icon: '\uD83D\uDC8A', box: 0xdce4dc, lid: 0x4caf50, glow: 0x7bed7e },
+    { id: 'ammo1', kind: 'ammo', dx: 69, dz: 115, lbl: 'Ambil Peluru', icon: '\uD83D\uDD2B', box: 0x3b4a56, lid: 0x4aa8ff, glow: 0x7ac5ff },
+    { id: 'ammo2', kind: 'ammo', dx: -23, dz: -69, lbl: 'Ambil Peluru', icon: '\uD83D\uDD2B', box: 0x3b4a56, lid: 0x4aa8ff, glow: 0x7ac5ff }
+  ];
+
+  function buildLoot() {
+    if (lootBuilt) return;
+    lootBuilt = true;
+    var c = A.city;
+    LOOT_DEF.forEach(function (d) {
+      var x = c.x + d.dx, z = c.z + d.dz, y = W.height(x, z);
+      var g = new THREE.Group();
+      g.position.set(x, y, z);
+      var body = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.62, 0.72), new THREE.MeshLambertMaterial({ color: d.box }));
+      body.position.y = 0.31; g.add(body);
+      var lid = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.14, 0.78), new THREE.MeshLambertMaterial({ color: d.lid }));
+      lid.position.y = 0.67; g.add(lid);
+      var strap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.66, 0.76), new THREE.MeshLambertMaterial({ color: 0x26282a }));
+      strap.position.set(-0.28, 0.34, 0); g.add(strap);
+      var strap2 = strap.clone(); strap2.position.x = 0.28; g.add(strap2);
+      var mark = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: d.glow }));
+      mark.position.y = 1.65; g.add(mark);
+      var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 6, 5), new THREE.MeshBasicMaterial({ color: d.glow, transparent: true, opacity: 0.35 }));
+      pole.position.y = 3.6; g.add(pole);
+      lootGroup.add(g);
+      lootList.push({ id: d.id, kind: d.kind, lbl: d.lbl, icon: d.icon, x: x, y: y, z: z, g: g, mark: mark, pole: pole });
+    });
+  }
+
+  function syncLoot() {
+    if (!lootBuilt) return;
+    for (var i = 0; i < lootList.length; i++) {
+      var o = lootList[i];
+      o.g.visible = !ST.crates[o.id];
+    }
+  }
+
+  function lootTarget(px, pz, yaw) {
+    if (!shown || !lootBuilt) return null;
+    var fx = -Math.sin(yaw), fz = -Math.cos(yaw), best = null, bd = 99;
+    for (var i = 0; i < lootList.length; i++) {
+      var o = lootList[i];
+      if (ST.crates[o.id]) continue;
+      var dx = o.x - px, dz = o.z - pz, d = Math.hypot(dx, dz);
+      if (d < 3.6 && d < bd) {
+        var dot = (dx * fx + dz * fz) / (d || 1);
+        if (dot > 0.45 || d < 1.6) { bd = d; best = o; }
+      }
+    }
+    return best;
+  }
+
+  function takeLoot(o) {
+    if (!o || ST.crates[o.id]) return;
+    ST.crates[o.id] = true;
+    o.g.visible = false;
+    if (window.Sfx) Sfx.tone(520, 780, 0.14, 0.14, 'triangle');
+    if (o.kind === 'iron') {
+      ctx.add('iron', 1);
+      var have = ctx.count('iron');
+      ctx.note(have >= 2 ? 'Besi tua lengkap (2/2)! Pulang ke belakang rumah Kakek untuk menempa beliung.' : 'Dapat 1 Besi Tua (' + have + '/2). Cari 1 lagi di kota!');
+    } else if (o.kind === 'med') {
+      if (ctx.healAmount) ctx.healAmount(50); else ctx.heal();
+      ctx.note('Kotak Obat dibuka! Nyawa pulih +50 HP.');
+    } else if (o.kind === 'ammo') {
+      ctx.add('ammo', 4);
+      ctx.note('Kotak Peluru dibuka! +4 Peluru Shotgun untuk Kakek.');
+    }
+  }
 
   // ---------- Model ----------
   function part(parent, w, h, d, x, y, z, c, basic) {
@@ -91,6 +166,13 @@
 
   function show(v) {
     if (v && !K) { K = buildKakek(); }
+    if (v) {
+      buildLoot();
+      syncLoot();
+      if (!lootGroup.parent) W.scene.add(lootGroup);
+    } else if (lootGroup.parent) {
+      lootGroup.parent.remove(lootGroup);
+    }
     if (v && K) {
       var hp = posForStage();
       KX = hp.x; KZ = hp.z; KY = hp.y;
@@ -188,8 +270,9 @@
       offer([
         'Sudah waktunya kita pergi ke tambang tua di utara.',
         'Mulut gua itu tertutup timbunan tanah longsor. Kau butuh beliung untuk menggalinya.',
-        'Ini besi dan kayu dari persediaanku. Pergilah ke tempat menempa di belakang rumahku, tempa beliungmu, lalu kembalilah padaku.'
-      ], function () { ST.stage = 5; ctx.add('iron', 2); ctx.add('log', 2); }, 'Misi baru: Tempa beliung di belakang rumah Kakek (+2 Besi, +2 Gelondong)'); } };
+        'Sayangnya stok besiku sudah habis. Pergilah ke kota di utara dan cari 2 besi tua di kotak berwarna oranye.',
+        'Kalau menemukan kotak obat (hijau) atau peluru shotgun (biru) di kota, ambil juga untuk kita! Ini 2 kayu dari persediaanku.'
+      ], function () { ST.stage = 5; ctx.add('log', 2); }, 'Misi baru: Cari 2 Besi Tua di kota (+2 Gelondong)'); } };
     if (s === 5) return ST.pick
       ? { t: 'Beliungnya sudah jadi, Kek', f: function () {
         say([
@@ -207,7 +290,11 @@
           }
           if (i === 2) { searching = false; ST.shotgun = true; }
         }); } }
-      : { t: 'Soal beliung tadi...', f: function () { say(['Tempat menempa ada di belakang rumahku. Lelehkan besi di tungku, cetak, lalu dinginkan di bak air.', 'Setelah beliung jadi, kembalilah padaku.'], hub); } };
+      : { t: 'Soal beliung tadi...', f: function () {
+        var ir = ctx.count('iron');
+        if (ir < 2) say(['Kau baru menemukan ' + ir + ' dari 2 besi tua. Cari kotak oranye bercahaya di jalanan kota di utara!', 'Jangan lupa ambil kotak obat dan peluru kalau menemukannya.'], hub);
+        else say(['Besimu sudah lengkap! Pergilah ke tempat menempa di belakang rumahku: lelehkan besi, cetak, lalu dinginkan di bak air.', 'Setelah beliung jadi, kembalilah padaku.'], hub);
+      } };
     return null;
   }
 
@@ -221,7 +308,12 @@
     var s = ST.stage, n;
     if (s === 1) { n = Math.min(logsNow(), NEED); return 'Misi: Kumpulkan 5 gelondong kayu (' + n + '/5)' + (n >= NEED ? ' - temui Kakek' : ''); }
     if (s === 3) { n = Math.min(ST.kills, 5); return 'Misi: Habisi 5 zombie (' + n + '/5)' + (n >= 5 ? ' - temui Kakek' : ''); }
-    if (s === 5) return !ST.pick ? 'Misi: Tempa beliung di belakang rumah Kakek (Lelehkan → Cetak → Dinginkan)' : 'Misi: Kembali ke Kakek dan tunjukkan beliungmu';
+    if (s === 5) {
+      if (ST.pick) return 'Misi: Kembali ke Kakek dan tunjukkan beliungmu';
+      var ir = ctx ? Math.min(2, ctx.count('iron')) : 0;
+      if (ir < 2) return 'Misi: Cari besi tua di kota (' + ir + '/2) - kotak oranye';
+      return 'Misi: Tempa beliung di belakang rumah Kakek (Lelehkan → Cetak → Dinginkan)';
+    }
     if (s === 6) return 'Misi: Ikuti Kakek menuju mulut gua tambang';
     if (s === 7) return 'Misi: Gali tanah di mulut gua (Kakek menjagamu dari zombie)';
     if (s === 8) return 'Misi: Masuk ke dalam gua bersama Kakek dan temukan baterai biru';
@@ -251,16 +343,26 @@
     if (shootCd > 0 || !window.Zombies || !Zombies.shootNear) return;
     var hitPos = Zombies.shootNear(KX, KZ, 30);
     if (hitPos) {
-      shootCd = 1.45;
+      var bonus = ctx && ctx.count('ammo') > 0;
+      if (bonus) ctx.take('ammo', 1);
+      shootCd = bonus ? 0.72 : 1.45;
       flashT = 0.09;
       if (K.shotgun && K.shotgun.flash) K.shotgun.flash.visible = true;
       K.root.rotation.y = Math.atan2(hitPos.x - KX, hitPos.z - KZ);
-      if (window.Sfx) { Sfx.tone(180, 42, 0.22, 0.3, 'sawtooth'); Sfx.tone(90, 28, 0.3, 0.2, 'square'); }
+      if (window.Sfx) { Sfx.tone(bonus ? 210 : 180, 42, 0.22, 0.3, 'sawtooth'); Sfx.tone(90, 28, 0.3, 0.2, 'square'); }
     }
   }
 
   function update(p, dt, t, blocked) {
     if (!shown || !K) return;
+    if (lootBuilt) {
+      for (var li = 0; li < lootList.length; li++) {
+        var lo = lootList[li];
+        if (!lo.g.visible) continue;
+        lo.mark.rotation.y = t * 2.2 + li;
+        lo.mark.position.y = 1.65 + Math.sin(t * 2.8 + li) * 0.22;
+      }
+    }
     var dx = KX - p.x, dz = KZ - p.z, d = Math.sqrt(dx * dx + dz * dz);
     if (d < 0.75 && d > 0.001) { p.x = KX - dx / d * 0.75; p.z = KZ - dz / d * 0.75; }
 
@@ -371,7 +473,7 @@
   }
 
   // ---------- Simpan / muat ----------
-  function save() { return { axe: ST.axe, pick: ST.pick, shotgun: ST.shotgun, met: ST.met, stage: ST.stage, kills: ST.kills, graveSeen: ST.graveSeen }; }
+  function save() { return { axe: ST.axe, pick: ST.pick, shotgun: ST.shotgun, met: ST.met, stage: ST.stage, kills: ST.kills, graveSeen: ST.graveSeen, crates: ST.crates }; }
   function load(o, legacy) {
     ST = NEW();
     climaxFired = false; waitNoted = false; searching = false; exitStep = 3;
@@ -381,7 +483,9 @@
       ST.pick = o.pick !== undefined ? !!o.pick : ST.stage >= 6;
       ST.shotgun = o.shotgun !== undefined ? !!o.shotgun : ST.stage >= 6;
       ST.graveSeen = !!o.graveSeen;
+      ST.crates = o.crates && typeof o.crates === 'object' ? o.crates : {};
     }
+    syncLoot();
     close(); lastKills = Zombies.kills(); lastTrack = null;
   }
   function reset() { load(null, false); }
@@ -392,6 +496,7 @@
     init: function (c) { ctx = c; }, show: show, update: update, talk: talk, busy: function () { return talking; },
     canTalk: function () { return canTalkFlag; }, hasAxe: function () { return ST.axe; }, hasPick: function () { return ST.pick; },
     givePick: function () { ST.pick = true; }, stage: function () { return ST.stage; },
+    lootTarget: lootTarget, takeLoot: takeLoot,
     completeEnding: function () { ST.stage = 9; ST.shotgun = false; climaxFired = false; searching = false; var hp = homePos(); KX = hp.x; KZ = hp.z; KY = hp.y; if (K) K.root.position.set(KX, KY, KZ); },
     count: function (k) { return ctx ? ctx.count(k) : 0; }, take: function (k, n) { if (ctx) ctx.take(k, n); },
     save: save, load: load, reset: reset, makeAxe: makeAxe, makePick: makePick, makeShotgun: makeShotgun, buildKakek: buildKakek
