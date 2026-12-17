@@ -1,18 +1,31 @@
-// Multiplayer (Mabar) berbasis PeerJS (WebRTC Peer-to-Peer) - Tahap 1
+// Multiplayer (Mabar) berbasis PeerJS (WebRTC Peer-to-Peer) - Tahap 1 (Ultra Avatar)
 // Maksimal 3 pemain, 1 server = 1 peran unik (mc / p2 / p3)
+// Semua karakter mabar selalu menggunakan model detail Ultra tanpa tergantung pengaturan grafis pemain.
 (function () {
   var PREFIX = 'tli-s9-';
   var ROLES = {
-    mc: { label: 'Penambang (MC)', icon: '\u26CF\uFE0F', shirt: 0x3b6ea5, pants: 0x2c3e50, hat: 0xf1c40f, skin: 0xe6b89c },
-    p2: { label: 'Si Terdampar', icon: '\u26F5', shirt: 0x2f8f83, pants: 0x5d4633, hat: 0x6b4f35, skin: 0xdcb08a },
-    p3: { label: 'Kakek', icon: '\uD83D\uDC74', shirt: 0x7c5a3c, pants: 0x3f3a35, hat: 0xdedede, skin: 0xd8b295 }
+    mc: {
+      label: 'Penambang (MC)', icon: '\u26CF\uFE0F',
+      shirt: 0x355c87, trim: 0xd98a1f, pants: 0x2a313a, boot: 0x241c16,
+      hat: 0xf1c40f, hair: 0x2b2118, skin: 0xe6b89c, badge: '#8bc34a'
+    },
+    p2: {
+      label: 'Si Terdampar', icon: '\u26F5',
+      shirt: 0x26756b, trim: 0xc29e70, pants: 0x4c3d2d, boot: 0x2e2319,
+      hat: 0x8d3b2f, hair: 0x1f1916, skin: 0xdcb08a, badge: '#4ad4c4'
+    },
+    p3: {
+      label: 'Kakek', icon: '\uD83D\uDC74',
+      shirt: 0x6f4d32, trim: 0xd8cbb8, pants: 0x3b3833, boot: 0x231d17,
+      hat: 0x555d47, hair: 0xdcdcdc, skin: 0xd8b295, badge: '#e8c06a'
+    }
   };
 
   var peer = null, isHost = false, roomCode = '', myId = '', myName = 'Pemain', myRole = '';
   var conns = {};       // Host: peerId -> DataConnection
   var hostConn = null;  // Client: DataConnection ke Host
   var players = {};     // peerId -> { id, name, role, isHost }
-  var avatars = {};     // peerId -> { grp, targetPos, targetYaw, label, role }
+  var avatars = {};     // peerId -> { grp, bodyGrp, armL, armR, legL, legR, headGrp, tx, ty, tz, tyaw, stance, role, phase }
   var inGame = false, syncT = 0, uiCb = null, startCb = null;
 
   function genCode() {
@@ -111,7 +124,7 @@
         delete players[conn.peer];
         removeAvatar(conn.peer);
         pushLobby();
-      } else if (conn.peer === hostConn.peer) {
+      } else if (hostConn && conn.peer === hostConn.peer) {
         emitUI('', 'Host keluar dari server.');
         leave();
       }
@@ -221,67 +234,214 @@
     if (startCb) startCb();
   }
 
-  // ---------- Avatar 3D Pemain Lain + Nickname ----------
-  function makeLabel(text, role) {
+  // ---------- Avatar 3D Ultra-Detail (Selalu Aktif di Semua Kualitas Grafis) ----------
+  function mat(color, rough, metal) {
+    return new THREE.MeshStandardMaterial({
+      color: color,
+      roughness: rough !== undefined ? rough : 0.78,
+      metalness: metal !== undefined ? metal : 0.06
+    });
+  }
+
+  function addMesh(parent, geo, material, x, y, z, rx, ry, rz) {
+    var m = new THREE.Mesh(geo, material);
+    m.position.set(x || 0, y || 0, z || 0);
+    if (rx || ry || rz) m.rotation.set(rx || 0, ry || 0, rz || 0);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function makeLabel(text, accent) {
     var cv = document.createElement('canvas');
-    cv.width = 256; cv.height = 64;
+    cv.width = 320; cv.height = 72;
     var ctx = cv.getContext('2d');
-    ctx.fillStyle = 'rgba(0,0,0,0.62)';
-    ctx.fillRect(8, 12, 240, 40);
-    ctx.strokeStyle = role === 'p3' ? '#e8c06a' : role === 'p2' ? '#4ad4c4' : '#8bc34a';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(8, 12, 240, 40);
-    ctx.font = 'bold 24px Barlow, sans-serif';
+    var x = 14, y = 14, w = 292, h = 44, r = 22;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(10, 14, 18, 0.76)';
+    ctx.fill();
+    ctx.strokeStyle = accent || '#8bc34a';
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+    ctx.font = 'bold 26px Barlow, sans-serif';
     ctx.fillStyle = '#ffffff';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 33);
+    ctx.fillText(text, 160, 37);
     var tex = new THREE.CanvasTexture(cv);
     var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
-    sp.scale.set(1.9, 0.48, 1);
-    sp.position.y = 2.25;
+    sp.scale.set(2.05, 0.46, 1);
+    sp.position.y = 2.38;
     sp.renderOrder = 10;
     return sp;
+  }
+
+  function makeLeg(side, pantsMat, bootMat, soleMat) {
+    var pivot = new THREE.Group();
+    pivot.position.set(side * 0.145, 0.84, 0);
+    // Paha
+    addMesh(pivot, new THREE.CylinderGeometry(0.105, 0.095, 0.4, 12), pantsMat, 0, -0.2, 0);
+    // Lutut
+    addMesh(pivot, new THREE.SphereGeometry(0.092, 10, 10), pantsMat, 0, -0.4, 0);
+    // Betis
+    addMesh(pivot, new THREE.CylinderGeometry(0.09, 0.078, 0.34, 12), pantsMat, 0, -0.57, 0);
+    // Sepatu boot & sol
+    addMesh(pivot, new THREE.BoxGeometry(0.16, 0.12, 0.28), bootMat, 0, -0.77, -0.05);
+    addMesh(pivot, new THREE.BoxGeometry(0.17, 0.035, 0.3), soleMat, 0, -0.825, -0.05);
+    return pivot;
+  }
+
+  function makeArm(side, shirtMat, skinMat, cuffMat) {
+    var pivot = new THREE.Group();
+    pivot.position.set(side * 0.335, 1.43, 0);
+    // Bahu
+    addMesh(pivot, new THREE.SphereGeometry(0.095, 12, 10), shirtMat, 0, 0, 0);
+    // Lengan atas
+    addMesh(pivot, new THREE.CylinderGeometry(0.082, 0.074, 0.32, 12), shirtMat, 0, -0.17, 0);
+    // Siku & lipatan lengan
+    addMesh(pivot, new THREE.SphereGeometry(0.072, 10, 10), cuffMat, 0, -0.33, 0);
+    // Lengan bawah
+    addMesh(pivot, new THREE.CylinderGeometry(0.064, 0.055, 0.24, 10), skinMat, 0, -0.45, 0);
+    // Tangan
+    addMesh(pivot, new THREE.SphereGeometry(0.062, 10, 10), skinMat, 0, -0.59, -0.01);
+    return pivot;
   }
 
   function createAvatar(id, info) {
     var W = window.World;
     if (!W || !W.scene || !window.THREE) return null;
-    var def = ROLES[info.role] || ROLES.mc;
+    var role = info.role && ROLES[info.role] ? info.role : 'mc';
+    var def = ROLES[role];
     var g = new THREE.Group();
+    var bodyGrp = new THREE.Group();
+    g.add(bodyGrp);
 
-    var skinMat = new THREE.MeshLambertMaterial({ color: def.skin });
-    var shirtMat = new THREE.MeshLambertMaterial({ color: def.shirt });
-    var pantsMat = new THREE.MeshLambertMaterial({ color: def.pants });
-    var hatMat = new THREE.MeshLambertMaterial({ color: def.hat });
+    var skinMat = mat(def.skin, 0.68, 0.02);
+    var shirtMat = mat(def.shirt, 0.86, 0.04);
+    var trimMat = mat(def.trim, 0.72, 0.12);
+    var pantsMat = mat(def.pants, 0.9, 0.04);
+    var bootMat = mat(def.boot, 0.65, 0.12);
+    var soleMat = mat(0x141414, 0.92, 0.05);
+    var hairMat = mat(def.hair, 0.88, 0.02);
+    var leatherMat = mat(0x523620, 0.68, 0.1);
+    var brassMat = mat(0xd8b24c, 0.32, 0.75);
+    var eyeWhite = mat(0xf6f6f6, 0.25, 0.0);
+    var eyeDark = mat(0x1a1d20, 0.2, 0.1);
 
-    var legs = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.78, 0.28), pantsMat);
-    legs.position.y = 0.39;
-    var body = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.68, 0.32), shirtMat);
-    body.position.y = 1.12;
-    var head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), skinMat);
-    head.position.y = 1.66;
-    var hat = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.44), hatMat);
-    hat.position.y = 1.9;
+    // Kaki & lengan berartikulasi
+    var legL = makeLeg(-1, pantsMat, bootMat, soleMat);
+    var legR = makeLeg(1, pantsMat, bootMat, soleMat);
+    var armL = makeArm(-1, shirtMat, skinMat, trimMat);
+    var armR = makeArm(1, shirtMat, skinMat, trimMat);
+    bodyGrp.add(legL, legR, armL, armR);
 
-    g.add(legs, body, head, hat);
+    // Pinggul & sabuk kulit dengan gesper kuningan
+    addMesh(bodyGrp, new THREE.CylinderGeometry(0.24, 0.22, 0.18, 14), pantsMat, 0, 0.86, 0);
+    addMesh(bodyGrp, new THREE.CylinderGeometry(0.255, 0.255, 0.065, 14), leatherMat, 0, 0.93, 0);
+    addMesh(bodyGrp, new THREE.BoxGeometry(0.095, 0.075, 0.04), brassMat, 0, 0.93, -0.25);
 
-    // Lampu helm kecil khusus Penambang (MC)
-    if (info.role === 'mc') {
-      var lamp = new THREE.Mesh(
-        new THREE.BoxGeometry(0.12, 0.08, 0.08),
-        new THREE.MeshBasicMaterial({ color: 0xfff5a8 })
-      );
-      lamp.position.set(0, 1.9, -0.22);
-      g.add(lamp);
+    // Torso / Jaket + kerah + leher
+    addMesh(bodyGrp, new THREE.CylinderGeometry(0.275, 0.235, 0.56, 16), shirtMat, 0, 1.22, 0);
+    addMesh(bodyGrp, new THREE.CylinderGeometry(0.11, 0.13, 0.12, 12), skinMat, 0, 1.54, 0);
+    addMesh(bodyGrp, new THREE.TorusGeometry(0.135, 0.032, 8, 16), trimMat, 0, 1.51, 0, Math.PI / 2, 0, 0);
+
+    // Kantong dada & kancing
+    addMesh(bodyGrp, new THREE.BoxGeometry(0.11, 0.11, 0.03), trimMat, 0.11, 1.31, -0.235);
+    addMesh(bodyGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 1.39, -0.255);
+    addMesh(bodyGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 1.24, -0.248);
+    addMesh(bodyGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 1.09, -0.24);
+
+    // Kepala & wajah detail (telinga, mata, alis, hidung, rambut)
+    var headGrp = new THREE.Group();
+    headGrp.position.set(0, 1.74, 0);
+    bodyGrp.add(headGrp);
+
+    addMesh(headGrp, new THREE.SphereGeometry(0.195, 18, 16), skinMat, 0, 0, 0);
+    // Telinga kiri/kanan
+    addMesh(headGrp, new THREE.SphereGeometry(0.045, 8, 8), skinMat, -0.19, -0.01, 0.01);
+    addMesh(headGrp, new THREE.SphereGeometry(0.045, 8, 8), skinMat, 0.19, -0.01, 0.01);
+    // Hidung
+    addMesh(headGrp, new THREE.ConeGeometry(0.032, 0.075, 8), skinMat, 0, -0.02, -0.205, -Math.PI / 2, 0, 0);
+    // Mata kiri/kanan
+    addMesh(headGrp, new THREE.SphereGeometry(0.032, 10, 10), eyeWhite, -0.068, 0.03, -0.168);
+    addMesh(headGrp, new THREE.SphereGeometry(0.032, 10, 10), eyeWhite, 0.068, 0.03, -0.168);
+    addMesh(headGrp, new THREE.SphereGeometry(0.018, 8, 8), eyeDark, -0.068, 0.03, -0.192);
+    addMesh(headGrp, new THREE.SphereGeometry(0.018, 8, 8), eyeDark, 0.068, 0.03, -0.192);
+    // Alis
+    addMesh(headGrp, new THREE.BoxGeometry(0.072, 0.02, 0.025), hairMat, -0.07, 0.078, -0.175, 0, 0, 0.08);
+    addMesh(headGrp, new THREE.BoxGeometry(0.072, 0.02, 0.025), hairMat, 0.07, 0.078, -0.175, 0, 0, -0.08);
+    // Rambut belakang & samping
+    addMesh(headGrp, new THREE.SphereGeometry(0.202, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), hairMat, 0, 0.025, 0.02);
+
+    // Detail khusus tiap peran
+    if (role === 'mc') {
+      // Helm tambang kuning melengkung + brim + lampu senter menyala
+      var helmMat = mat(def.hat, 0.3, 0.35);
+      addMesh(headGrp, new THREE.SphereGeometry(0.225, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), helmMat, 0, 0.06, 0);
+      addMesh(headGrp, new THREE.CylinderGeometry(0.26, 0.275, 0.03, 18), helmMat, 0, 0.06, -0.02);
+      addMesh(headGrp, new THREE.BoxGeometry(0.11, 0.085, 0.085), mat(0x2d3238, 0.35, 0.7), 0, 0.145, -0.21);
+      addMesh(headGrp, new THREE.CylinderGeometry(0.038, 0.038, 0.02, 12), new THREE.MeshBasicMaterial({ color: 0xfff8b5 }), 0, 0.145, -0.255, Math.PI / 2, 0, 0);
+      var beam = new THREE.PointLight(0xfff1a8, 0.65, 7);
+      beam.position.set(0, 0.15, -0.4);
+      headGrp.add(beam);
+
+      // Ransel kulit penambang + gulungan tali + beliung mini di punggung
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.32, 0.38, 0.18), leatherMat, 0, 1.24, 0.25);
+      addMesh(bodyGrp, new THREE.CylinderGeometry(0.07, 0.07, 0.34, 12), mat(0xb69567, 0.92, 0.0), 0, 1.47, 0.26, 0, 0, Math.PI / 2);
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.04, 0.52, 0.04), leatherMat, -0.18, 1.26, 0.33, 0, 0, -0.35);
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.24, 0.045, 0.045), mat(0x88929b, 0.35, 0.8), -0.26, 1.48, 0.33, 0, 0, -0.35);
+      // Tali bahu rompi
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.06, 0.54, 0.04), trimMat, -0.13, 1.24, -0.22);
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.06, 0.54, 0.04), trimMat, 0.13, 1.24, -0.22);
+    } else if (role === 'p2') {
+      // Syal/bandana terdampar + ikat kepala pelaut
+      var scarfMat = mat(def.hat, 0.85, 0.03);
+      addMesh(headGrp, new THREE.TorusGeometry(0.198, 0.035, 8, 18), scarfMat, 0, 0.095, 0, Math.PI / 2, 0, 0);
+      addMesh(headGrp, new THREE.ConeGeometry(0.055, 0.16, 8), scarfMat, 0.06, 0.06, 0.23, 0.65, 0, 0.3);
+      addMesh(bodyGrp, new THREE.TorusGeometry(0.185, 0.048, 10, 18), trimMat, 0, 1.49, 0, Math.PI / 2, 0, 0);
+      // Tas selempang & tabung peta laut di punggung
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.06, 0.66, 0.04), leatherMat, 0.04, 1.22, -0.23, 0, 0, 0.62);
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.14, 0.2, 0.22), leatherMat, -0.26, 0.94, 0.04);
+      addMesh(bodyGrp, new THREE.CylinderGeometry(0.052, 0.052, 0.38, 10), mat(0x9e7445, 0.8, 0.05), 0.12, 1.26, 0.26, 0.1, 0, -0.45);
+    } else {
+      // Kakek: kumis & janggut putih lebat, kacamata bulat logam, topi tua, dan joran pancing di punggung
+      addMesh(headGrp, new THREE.SphereGeometry(0.11, 12, 10), hairMat, 0, -0.145, -0.12);
+      addMesh(headGrp, new THREE.BoxGeometry(0.14, 0.04, 0.05), hairMat, 0, -0.075, -0.185);
+      // Kacamata bulat kuningan
+      addMesh(headGrp, new THREE.TorusGeometry(0.052, 0.009, 6, 14), brassMat, -0.07, 0.03, -0.195);
+      addMesh(headGrp, new THREE.TorusGeometry(0.052, 0.009, 6, 14), brassMat, 0.07, 0.03, -0.195);
+      addMesh(headGrp, new THREE.BoxGeometry(0.036, 0.01, 0.01), brassMat, 0, 0.03, -0.196);
+      // Topi tua rimba/pakai Kakek
+      var capMat = mat(def.hat, 0.9, 0.02);
+      addMesh(headGrp, new THREE.CylinderGeometry(0.195, 0.22, 0.12, 16), capMat, 0, 0.14, 0);
+      addMesh(headGrp, new THREE.CylinderGeometry(0.28, 0.295, 0.025, 18), capMat, 0, 0.085, 0);
+      // Joran pancing kayu di punggung (ikon peran Kakek!)
+      addMesh(bodyGrp, new THREE.CylinderGeometry(0.014, 0.022, 1.35, 8), mat(0x8a6139, 0.72, 0.05), 0.16, 1.48, 0.23, 0, 0, 0.28);
+      addMesh(bodyGrp, new THREE.CylinderGeometry(0.038, 0.038, 0.04, 10), brassMat, 0.04, 1.05, 0.26, 0, 0, Math.PI / 2);
+      // Kantong kecil di sabuk
+      addMesh(bodyGrp, new THREE.BoxGeometry(0.12, 0.15, 0.09), leatherMat, 0.22, 0.92, -0.05);
     }
 
-    var tagName = info.role === 'p3' ? ('Kakek (' + info.name + ')') : info.name;
-    var lbl = makeLabel(tagName, info.role);
+    var tagName = role === 'p3' ? ('Kakek (' + info.name + ')') : info.name;
+    var lbl = makeLabel(tagName, def.badge);
     g.add(lbl);
 
     W.scene.add(g);
-    avatars[id] = { grp: g, tx: 0, ty: 0, tz: 0, tyaw: 0, stance: 0, role: info.role };
+    avatars[id] = {
+      grp: g, bodyGrp: bodyGrp, armL: armL, armR: armR, legL: legL, legR: legR, headGrp: headGrp,
+      tx: 0, ty: 0, tz: 0, tyaw: 0, stance: 0, role: role, phase: 0
+    };
     return avatars[id];
   }
 
@@ -321,17 +481,33 @@
       if (isHost) broadcast({ t: 'state', id: myId, st: st });
       else sendToHost({ t: 'state', st: st });
     }
-    // Interpolasi halus karakter pemain lain
+    // Interpolasi halus + animasi langkah kaki, ayunan lengan, dan napas idle
     var k = Math.min(1, dt * 10);
+    var now = performance.now() * 0.001;
     var ids = Object.keys(avatars);
     for (var i = 0; i < ids.length; i++) {
       var a = avatars[ids[i]];
+      var prevX = a.grp.position.x, prevZ = a.grp.position.z;
       a.grp.position.x += (a.tx - a.grp.position.x) * k;
       a.grp.position.y += (a.ty - a.grp.position.y) * k;
       a.grp.position.z += (a.tz - a.grp.position.z) * k;
+      var speed = Math.hypot(a.grp.position.x - prevX, a.grp.position.z - prevZ) / Math.max(dt, 0.001);
+      var moving = Math.min(1, speed / 3.2);
       var da = Math.atan2(Math.sin(a.tyaw - a.grp.rotation.y), Math.cos(a.tyaw - a.grp.rotation.y));
       a.grp.rotation.y += da * k;
-      a.grp.scale.y = a.stance === 2 ? 0.55 : a.stance === 1 ? 0.78 : 1;
+
+      a.phase += dt * (4 + speed * 2.2);
+      var swing = Math.sin(a.phase) * 0.62 * moving;
+      a.legL.rotation.x = swing;
+      a.legR.rotation.x = -swing;
+      a.armL.rotation.x = -swing * 0.85;
+      a.armR.rotation.x = swing * 0.85;
+
+      // Gerak napas halus & postur duduk/tiarap
+      var crouch = a.stance === 2 ? -0.58 : a.stance === 1 ? -0.34 : 0;
+      a.bodyGrp.position.y = crouch + Math.sin(now * 2.2 + i) * 0.015 + Math.abs(Math.sin(a.phase)) * 0.04 * moving;
+      a.bodyGrp.rotation.x = a.stance === 2 ? -1.15 : a.stance === 1 ? 0.12 : 0.04 * moving;
+      a.headGrp.rotation.y = Math.sin(now * 0.7 + i * 2) * 0.08 * (1 - moving);
     }
   }
 
