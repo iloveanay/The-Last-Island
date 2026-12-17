@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
 <meta charset="utf-8">
@@ -42,10 +42,53 @@
   <div class="btns" id="playOpts" hidden>
     <button id="btnCont" class="btn primary">Lanjutkan</button>
     <button id="btnNew" class="btn">Ulangi dari awal</button>
+    <button id="btnServer" class="btn">Server (Mabar)</button>
     <button id="btnPlayBack" class="btn small">Kembali</button>
     <p id="saveHint" class="hint"></p>
   </div>
+  <div class="btns" id="serverOpts" hidden>
+    <button id="btnHost" class="btn primary">Buat Server</button>
+    <button id="btnJoin" class="btn">Gabung ke Server</button>
+    <button id="btnServerBack" class="btn small">Kembali</button>
+    <p class="hint">Maksimal 3 pemain • 1 server 1 peran (MC, Si Terdampar, Kakek)</p>
+  </div>
 </main>
+
+<section id="lobbyScreen" hidden>
+  <div class="card lobby-card">
+    <h2 id="lobbyTitle">Server Mabar</h2>
+    <div class="lobby-row">
+      <label class="lbl" for="lobbyNick">Nickname</label>
+      <input id="lobbyNick" class="lobby-input" type="text" maxlength="14" placeholder="Misal: fatih" autocomplete="off">
+    </div>
+    <div class="lobby-row" id="lobbyCodeInputRow" hidden>
+      <label class="lbl" for="lobbyCodeIn">Kode Server</label>
+      <input id="lobbyCodeIn" class="lobby-input code" type="text" maxlength="4" placeholder="ABCD" autocomplete="off">
+    </div>
+    <div class="lobby-code-box" id="lobbyCodeBox" hidden>
+      <span>KODE SERVER:</span>
+      <strong id="lobbyCodeTxt">----</strong>
+    </div>
+    <div id="lobbyConnectRow" class="lobby-actions">
+      <button id="btnLobbyConnect" class="btn primary small">Hubungkan</button>
+    </div>
+    <div id="lobbyRoomBody" hidden>
+      <div class="lobby-sub">Pilih Peran (1 server 1 peran):</div>
+      <div class="lobby-roles">
+        <button class="role-btn" data-role="mc">⛏️ Penambang (MC)</button>
+        <button class="role-btn" data-role="p2">⛵ Si Terdampar</button>
+        <button class="role-btn" data-role="p3">👴 Kakek</button>
+      </div>
+      <div class="lobby-sub">Pemain Terhubung (<span id="lobbyCount">0</span>/3):</div>
+      <div id="lobbyList" class="lobby-list"></div>
+    </div>
+    <p id="lobbyStatus" class="hint"></p>
+    <div class="lobby-actions">
+      <button id="btnLobbyStart" class="btn primary small" hidden>Mulai Mabar</button>
+      <button id="btnLobbyClose" class="btn small">Keluar</button>
+    </div>
+  </div>
+</section>
 
 <section id="settings" hidden>
   <div class="card">
@@ -174,6 +217,7 @@
 <div id="rotate">Putar HP ke posisi landscape</div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="js/settings.js"></script>
 <script src="js/main.js"></script>
 <script src="js/chunks.js"></script>
@@ -184,6 +228,7 @@
 <script src="js/rocks.js"></script>
 <script src="js/npc.js"></script>
 <script src="js/forge.js"></script>
+<script src="js/net.js"></script>
 <script src="js/game.js"></script>
 <script src="js/loading.js"></script>
 <script src="js/menu.js"></script>
