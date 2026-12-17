@@ -1,4 +1,4 @@
-var CACHE = 'tli-v2';
+var CACHE = 'tli-v4';
 var ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,7 @@ var ASSETS = [
   './manifest.json',
   './icon-192.png',
   './icon-512.png',
+  'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
   './js/settings.js',
   './js/main.js',
   './js/chunks.js',
@@ -16,6 +17,7 @@ var ASSETS = [
   './js/rocks.js',
   './js/npc.js',
   './js/forge.js',
+  './js/net.js',
   './js/game.js',
   './js/loading.js',
   './js/menu.js'
@@ -24,7 +26,11 @@ var ASSETS = [
 self.addEventListener('install', function (e) {
   e.waitUntil(
     caches.open(CACHE).then(function (c) {
-      return c.addAll(ASSETS);
+      return Promise.all(
+        ASSETS.map(function (url) {
+          return c.add(url).catch(function () {});
+        })
+      );
     })
   );
   self.skipWaiting();
@@ -45,7 +51,7 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   var url = new URL(e.request.url);
   if (url.origin === self.location.origin) {
-    // Online: ambil versi terbaru dari GitHub Pages lalu simpan ke cache. Offline: pakai cache.
+    // Online: ambil versi terbaru lalu simpan ke cache. Offline: ambil dari cache.
     e.respondWith(
       fetch(e.request).then(function (res) {
         if (res && res.status === 200) {
@@ -54,11 +60,13 @@ self.addEventListener('fetch', function (e) {
         }
         return res;
       }).catch(function () {
-        return caches.match(e.request);
+        return caches.match(e.request, { ignoreSearch: true }).then(function (r) {
+          return r || caches.match('./index.html');
+        });
       })
     );
   } else {
-    // CDN (Three.js / font): pakai cache dulu, kalau belum ada ambil dari jaringan lalu simpan.
+    // CDN (Three.js / font / PeerJS): pakai cache dulu, kalau belum ada ambil dari jaringan lalu simpan.
     e.respondWith(
       caches.match(e.request).then(function (res) {
         return res || fetch(e.request).then(function (netRes) {
