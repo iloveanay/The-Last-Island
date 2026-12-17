@@ -434,7 +434,7 @@
     gu.value = t;
     var inside = Places.inside(p.x, p.y - 1.7, p.z);
     W.setInterior(!!((intro && !intro.swapped) || climax || (ending && ending.kind === 1 && !ending.p1) || (ending && ending.kind === 2 && !ending.p1)));             // hanya gelap saat adegan cerita pembuka
-    if (dead || cine || intro || climax || ending || NPC.busy() || (window.Forge && Forge.busy())) { mv.x = mv.y = 0; jump = dive = chop = false; actDown = actPress = false; }
+    if (dead || cine || intro || climax || ending || NPC.busy() || (NPC.doorBusy && NPC.doorBusy()) || (window.Forge && Forge.busy())) { mv.x = mv.y = 0; jump = dive = chop = false; actDown = actPress = false; }
     if (stance === 1 && Math.hypot(mv.x, mv.y) > 0.35) stance = 0;
     var sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     var fx = -sy, fz = -cy, rx = cy, rz = -sy;
@@ -479,13 +479,15 @@
     if (hasPick && !hadPick) { hadPick = true; tool = 'pick'; updTool(); }
 
     cd -= dt; hitCd -= dt; kick = Math.max(0, kick - dt * 0.5);
-    // satu tombol Action terpadu: bicara, kotak kota, menempa beliung, batu, tebang kayu, atau pukul zombie
+    // satu tombol Action terpadu: bicara, menempa beliung, batu, tebang kayu, atau pukul zombie
     var tg = p.swim ? null : Chunks.target(p.x, p.z, p.yaw),
         rk = p.swim ? null : Rocks.target(p.x, p.y - camDrop, p.z, p.yaw, p.pitch),
         fg = (!p.swim && window.Forge) ? Forge.target(p.x, p.z, p.yaw) : null,
         lt = (!p.swim && NPC.lootTarget) ? NPC.lootTarget(p.x, p.z, p.yaw) : null,
-        act = NPC.canTalk() ? 'talk' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit'))));
+        dr = (!p.swim && NPC.doorTarget) ? NPC.doorTarget(p.x, p.z, p.yaw) : false,
+        act = NPC.canTalk() ? 'talk' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit')))));
     var al = act === 'talk' ? '\uD83D\uDCAC|Bicara'
+      : act === 'door' ? '\uD83D\uDEAA|Buka Pintu'
       : act === 'loot' ? (lt.icon + '|' + lt.lbl)
       : act === 'forge' ? (fg.icon + '|' + fg.lbl)
       : act === 'rock' ? (!hasPick ? '\u26D4|Butuh beliung' : tool === 'pick' ? '\u26CF\uFE0F|Gali Tanah' : '\u26CF\uFE0F|Pilih Beliung')
@@ -505,6 +507,7 @@
     }
 
     if (act === 'talk' && actPress) NPC.talk();
+    else if (act === 'door' && actPress) NPC.openDoor();
     else if (act === 'loot' && actPress) NPC.takeLoot(lt);
     else if (act === 'forge' && actPress) Forge.open(fg.k);
     else if (act === 'rock' && actDown && cd <= 0) {
@@ -656,7 +659,7 @@
   Settings.onChange(function (k) { if (k === 'quality' && grass) buildGrass(); });
   // ---------- Kapak & Beliung di layar + pesan singkat + penghubung NPC ----------
   var axeVM = null, pickVM = null, axeS = 0, noteT = 0;
-  function updInv() { $('inv').textContent = 'Gelondong: ' + inv.log + (inv.iron ? '  Besi: ' + inv.iron : '') + (inv.stone ? '  Batu: ' + inv.stone : '') + (inv.ammo ? '  Peluru: ' + inv.ammo : ''); }
+  function updInv() { $('inv').textContent = 'Gelondong: ' + inv.log + (inv.iron ? '  Seng: ' + inv.iron : '') + (inv.stone ? '  Batu: ' + inv.stone : '') + (inv.ammo ? '  Peluru: ' + inv.ammo : ''); }
   function note(msg) {
     var n = $('note'); n.textContent = msg; n.style.opacity = 1;
     clearTimeout(noteT); noteT = setTimeout(function () { n.style.opacity = 0; }, 2800);
