@@ -1,4 +1,4 @@
-var CACHE = 'tli-v10';
+var CACHE = 'tli-v11';
 var ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ var ASSETS = [
   './icon-192.png',
   './icon-512.png',
   'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+  'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js',
   './js/settings.js',
   './js/main.js',
   './js/chunks.js',
