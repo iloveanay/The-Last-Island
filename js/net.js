@@ -21,7 +21,20 @@
     }
   };
 
-  var peer = null, isHost = false, roomCode = '', myId = '', myName = 'Pemain', myRole = '';
+  var PEER_CFG = {
+    debug: 0,
+    config: {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
+        { urls: 'turn:openrelay.metered.ca:80', username: 'openrelayproject', credential: 'openrelayproject' },
+        { urls: 'turn:openrelay.metered.ca:443', username: 'openrelayproject', credential: 'openrelayproject' },
+        { urls: 'turn:openrelay.metered.ca:443?transport=tcp', username: 'openrelayproject', credential: 'openrelayproject' }
+      ]
+    }
+  };
+  var peer = null, isHost = false, roomCode = '', myId = '', myName = 'Pemain', myRole = '', joinTimer = null;
   var conns = {};       // Host: peerId -> DataConnection
   var hostConn = null;  // Client: DataConnection ke Host
   var players = {};     // peerId -> { id, name, role, isHost }
@@ -134,7 +147,7 @@
         leave();
       }
     });
-    conn.on('error', function () {});
+    conn.on('error', function (err) { if (!isHost) emitUI('', 'Koneksi terputus: ' + (err && err.type ? err.type : 'jaringan')); });
   }
 
   function createRoom(name, cb) {
@@ -148,7 +161,10 @@
     roomCode = genCode();
     if (cb) uiCb = cb;
     emitUI('Membuat server...');
-    peer = new Peer(PREFIX + roomCode);
+    peer = new Peer(PREFIX + roomCode, PEER_CFG);
+    peer.on('disconnected', function () {
+      if (peer && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} }
+    });
     peer.on('open', function (id) {
       myId = id;
       players = {};
@@ -189,17 +205,28 @@
     roomCode = cleanCode;
     if (cb) uiCb = cb;
     emitUI('Menghubungkan ke ' + roomCode + '...');
-    peer = new Peer();
+    peer = new Peer(PEER_CFG);
+    peer.on('disconnected', function () {
+      if (peer && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} }
+    });
+    if (joinTimer) clearTimeout(joinTimer);
+    joinTimer = setTimeout(function () {
+      if (!hostConn || !hostConn.open) {
+        emitUI('', 'Waktu habis menghubungi server ' + roomCode + '. Coba ganti jaringan (WiFi/data) atau pastikan Host tetap di layar game.');
+      }
+    }, 12000);
     peer.on('open', function (id) {
       myId = id;
-      hostConn = peer.connect(PREFIX + roomCode, { reliable: true });
+      hostConn = peer.connect(PREFIX + roomCode, { reliable: true, serialization: 'json' });
       hostConn.on('open', function () {
+        if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
         bindConn(hostConn);
         sendToHost({ t: 'join', name: myName });
         emitUI('Terhubung! Pilih peranmu.');
       });
       hostConn.on('error', function () {
-        emitUI('', 'Tidak bisa terhubung ke server ' + roomCode + '.');
+        if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
+        emitUI('', 'Tidak bisa terhubung ke server ' + roomCode + '. Coba ulangi atau ganti koneksi.');
       });
     });
     peer.on('error', function (err) {
@@ -552,6 +579,7 @@
     return null;
   }
   function leave() {
+    if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
     inGame = false;
     clearAvatars();
     var ids = Object.keys(conns);
