@@ -252,7 +252,7 @@
       if (waitT <= 0) {
         phase = 'reel';
         prog = 32;
-        decay = 14 + luck * 10;
+        decay = 6 + luck * 5;
         if (window.Sfx && Sfx.tone) Sfx.tone(760, 420, 0.14, 0.18, 'square');
       }
     } else if (phase === 'reel') {
@@ -289,9 +289,12 @@
       if (window.Sfx && Sfx.tone) Sfx.tone(300, 180, 0.12, 0.12, 'sine');
       renderUI();
     } else if (phase === 'reel') {
-      prog = Math.min(100, prog + 13.5);
+      prog = Math.min(100, prog + 5);
       if (window.Sfx && Sfx.tone) Sfx.tone(420 + prog * 3, 520 + prog * 3, 0.06, 0.08, 'triangle');
       renderUI();
+      if (prog >= 100) {
+        finishCatch();
+      }
     }
   }
 
