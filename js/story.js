@@ -16,17 +16,15 @@
     var root = new THREE.Group();
     av.grp.rotation.y = Math.PI; // balik supaya menghadap +Z seperti buildMiner asli
     root.add(av.grp);
-    var hA = new THREE.Group(); hA.position.set(0, -0.59, -0.01); av.armR.add(hA);
-    var hB = new THREE.Group(); hB.position.set(0, -0.59, -0.01); av.armL.add(hB);
     return {
       root: root,
       hips: av.bodyGrp,
-      torso: new THREE.Group(),
+      torso: av.torsoGrp || new THREE.Group(),
       head: av.headGrp,
-      sA: av.armR, eA: new THREE.Group(), hA: hA,
-      sB: av.armL, eB: new THREE.Group(), hB: hB,
-      lA: av.legR, kA: new THREE.Group(),
-      lB: av.legL, kB: new THREE.Group(),
+      sA: av.armR, eA: av.elbowR || new THREE.Group(), hA: av.handR || av.armR,
+      sB: av.armL, eB: av.elbowL || new THREE.Group(), hB: av.handL || av.armL,
+      lA: av.legR, kA: av.kneeR || new THREE.Group(),
+      lB: av.legL, kB: av.kneeL || new THREE.Group(),
       shotgun: new THREE.Group()
     };
   }
