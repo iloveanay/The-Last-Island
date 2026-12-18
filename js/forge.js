@@ -1,21 +1,38 @@
-// Mini-game menempa alat 4 tahap di belakang rumah Kakek:
-// 1. Masukkan seng ke tabung besi pelebur (crucible) -> pompa api sampai cair
-// 2. Tuang seng cair ke cetakan (bentuk berbeda tiap peran: Beliung untuk MC/default, Palu untuk p2)
-// 3. Dinginkan di bak air (warna oranye -> merah -> abu-abu perak + uap)
-// 4. Tempa bagian-bagian alat secara interaktif (ketuk 4 titik pada beliung / palu)
+// Full-screen 3D Forge Cutscene & Interactive Mini-game (ala The Forge)
+// 1. Lebur: seng jatuh ke tabung besi pelebur di atas bara api -> pompa api
+// 2. Tuang: tabung miring menuangkan seng cair ke cetakan 3D (Beliung / Palu)
+// 3. Dinginkan: celupkan kepala alat ke bak air -> uap & perubahan warna oranye ke perak
+// 4. Tempa: ketuk 4 titik pijar di atas paron 3D -> palu raksasa menghantam + percikan api + getar kamera
+// 5. Selesai: putaran sinematik alat jadi dengan gagang kayu
 (function () {
-  var $ = function (id) { return document.getElementById(id); };
+  var W = window.World, $ = function (id) { return document.getElementById(id); };
+  var OX = 0, OY = 260, OZ = 0; // Studio 3D terisolasi di atas awan (tidak tertutup pohon/rumput)
+
   var step = 0; // 0: lebur, 1: tuang, 2: dinginkan, 3: tempa, 4: selesai
   var active = false, mode = '', prog = 0, pos = 50, dir = 1, raf = null, lastT = 0;
-  var stageAnimT = 0;
+  var stageT = 0, shake = 0, pulse = 0, doneT = 0;
   var partHits = [0, 0, 0, 0];
   var PARTS_NEED = 2;
+  var spotEls = [];
 
   var ui = $('forgeUI'), title = $('forgeTitle'), desc = $('forgeDesc'),
       zone = $('forgeZone'), cursor = $('forgeCursor'), fill = $('forgeFill'),
       btn = $('forgeBtn'), btnClose = $('forgeClose'), stat = $('forgeStat');
   var barEl = document.querySelector('#forgeUI .forge-bar');
-  var stageEl = null, styleAdded = false;
+  var progEl = document.querySelector('#forgeUI .forge-prog');
+  var styleAdded = false, spotLayer = null;
+
+  // Three.js studio refs
+  var studio = null, fireLight = null, rimLight = null, spotLight = null;
+  var gFurnace = null, gMold = null, gWater = null, gAnvil = null, gHero = null;
+  var flames = [], sheetMeshes = [], moltenCyl = null;
+  var pourCrucible = null, pourStream = null, moldFillGroup = null, moldFillMat = null;
+  var quenchTool = null, quenchMat = null, quenchArm = null, waterSurf = null;
+  var anvilTool = null, anvilMat = null, bigHammer = null, hammerAnim = { t: 0, on: false, tx: 0, tz: 0 };
+  var heroTool = null;
+  var particles = []; // { m, vx, vy, vz, life, max, kind }
+  var steamTimer = 0, emberTimer = 0;
+  var curType = 'pick';
 
   function toolType() {
     if (window.Net && Net.active && Net.active() && Net.role() === 'p2') return 'hammer';
@@ -25,186 +42,436 @@
     return toolType() === 'hammer' ? 'Palu' : 'Beliung';
   }
 
-  function ensureUI() {
-    if (!ui) return;
-    if (!styleAdded) {
-      styleAdded = true;
-      var st = document.createElement('style');
-      st.textContent = [
-        '#forgeStage{position:relative;width:100%;height:150px;margin:0 0 12px;border-radius:8px;overflow:hidden;',
-        'background:radial-gradient(circle at 50% 85%,#3a2416 0%,#181a1f 68%,#101216 100%);border:2px solid #3c4149;}',
-        '#forgeStage svg{width:100%;height:100%;display:block;}',
-        '.fg-steam{position:absolute;bottom:48px;width:18px;height:18px;border-radius:50%;background:rgba(235,245,255,.55);',
-        'filter:blur(2px);pointer-events:none;animation:fgRise 1.2s ease-out infinite;}',
-        '@keyframes fgRise{0%{transform:translateY(0) scale(.6);opacity:.75}100%{transform:translateY(-78px) scale(2.1);opacity:0}}',
-        '.fg-spark{position:absolute;width:6px;height:6px;border-radius:50%;background:#ffe07d;box-shadow:0 0 8px #ff9b26;',
-        'pointer-events:none;animation:fgPop .42s ease-out forwards;}',
-        '@keyframes fgPop{0%{transform:translate(0,0) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) scale(.2);opacity:0}}',
-        '.fg-spot{position:absolute;width:42px;height:42px;margin:-21px 0 0 -21px;border-radius:50%;',
-        'border:3px solid #ffd27d;background:radial-gradient(circle,#fff2b2 0%,#ff6a1a 60%,rgba(255,106,26,.25) 100%);',
-        'box-shadow:0 0 14px rgba(255,120,30,.85);color:#231409;font-weight:800;font-size:12px;',
-        'display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;touch-action:manipulation;',
-        'transition:transform .1s,background .2s,border-color .2s;}',
-        '.fg-spot:active{transform:scale(.86);}',
-        '.fg-spot.half{border-color:#ffa94d;background:radial-gradient(circle,#ffe4b5 0%,#c9511b 65%,rgba(120,50,20,.35) 100%);}',
-        '.fg-spot.done{border-color:#8bc34a;background:radial-gradient(circle,#eef7e2 0%,#6ea847 70%,rgba(70,120,40,.4) 100%);box-shadow:0 0 10px rgba(139,195,74,.6);}',
-        '.fg-drop{animation:fgDrop 1.1s ease-in forwards;}',
-        '@keyframes fgDrop{0%{transform:translateY(-38px) rotate(-18deg);opacity:0}25%{opacity:1}100%{transform:translateY(0) rotate(0deg);opacity:1}}'
-      ].join('');
-      document.head.appendChild(st);
-    }
-    if (!stageEl) {
-      stageEl = document.createElement('div');
-      stageEl.id = 'forgeStage';
-      if (desc && desc.parentNode) desc.parentNode.insertBefore(stageEl, desc.nextSibling);
-    }
+  function injectCSS() {
+    if (styleAdded) return;
+    styleAdded = true;
+    var st = document.createElement('style');
+    st.textContent = [
+      // Sembunyikan HUD permainan saat cutscene forge full-screen
+      '#hud.forge-fs .rb,#hud.forge-fs #joy,#hud.forge-fs #crosshair,',
+      '#hud.forge-fs #inv,#hud.forge-fs #hpWrap,#hud.forge-fs #compass,',
+      '#hud.forge-fs #quest,#hud.forge-fs #btnMenuToggle,#hud.forge-fs #hudMenuDrop{display:none!important;}',
+
+      // Mode full-screen transparan (tanpa kotak popup gelap)
+      '#forgeUI.fs{background:transparent!important;padding:0!important;align-items:stretch!important;justify-content:stretch!important;}',
+      '#forgeUI.fs .forge-card{',
+      '  width:100%!important;height:100%!important;max-width:none!important;',
+      '  background:linear-gradient(180deg,rgba(8,6,5,.72) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 72%,rgba(8,6,5,.82) 100%)!important;',
+      '  border:none!important;border-radius:0!important;box-shadow:none!important;',
+      '  padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))!important;',
+      '  display:flex!important;flex-direction:column!important;justify-content:space-between!important;align-items:center!important;',
+      '}',
+      '#forgeUI.fs .forge-top{text-align:center;width:100%;max-width:560px;pointer-events:none;}',
+      '#forgeUI.fs #forgeTitle{font-size:clamp(20px,4.5vh,28px)!important;margin:0 0 2px!important;text-shadow:0 2px 10px #000;}',
+      '#forgeUI.fs #forgeDesc{font-size:clamp(12px,2.4vh,14px)!important;margin:0!important;opacity:.92;text-shadow:0 1px 6px #000;}',
+      '#forgeUI.fs .forge-bot{width:min(480px,90vw);display:flex;flex-direction:column;gap:8px;align-items:center;}',
+      '#forgeUI.fs .forge-bar{height:18px!important;margin:0!important;background:rgba(12,10,10,.78)!important;border:2px solid rgba(255,190,110,.55)!important;}',
+      '#forgeUI.fs .forge-prog{height:7px!important;margin:0!important;background:rgba(12,10,10,.7)!important;}',
+      '#forgeUI.fs #forgeStat{margin:0!important;font-size:13px!important;text-shadow:0 1px 6px #000;color:#ffe6bf!important;}',
+      '#forgeUI.fs .forge-actions{width:100%;gap:10px;}',
+      '#forgeUI.fs #forgeBtn{min-height:46px;font-size:16px!important;padding:.55em 1.2em!important;box-shadow:0 4px 18px rgba(255,110,20,.35)!important;}',
+      '#forgeUI.fs #forgeClose{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));z-index:12;min-height:36px;padding:4px 14px!important;font-size:13px!important;background:rgba(24,20,18,.78)!important;}',
+
+      // Layer titik ketuk 3D di atas kanvas
+      '#fgSpotLayer{position:fixed;inset:0;pointer-events:none;z-index:9;}',
+      '.fg-spot3d{position:absolute;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;pointer-events:auto;',
+      '  border:3px solid #ffe08a;background:radial-gradient(circle,rgba(255,250,210,.95) 0%,rgba(255,105,20,.88) 62%,rgba(255,80,10,.2) 100%);',
+      '  box-shadow:0 0 18px rgba(255,130,30,.95),0 0 36px rgba(255,90,10,.45);',
+      '  color:#241104;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;',
+      '  cursor:pointer;touch-action:manipulation;padding:0;transition:transform .08s,background .15s,border-color .15s;',
+      '  animation:fgPulse 0.9s ease-in-out infinite alternate;}',
+      '.fg-spot3d:active{transform:scale(.82)!important;}',
+      '.fg-spot3d.half{border-color:#ffb347;background:radial-gradient(circle,#fff2d0 0%,#d9531e 68%,rgba(120,40,10,.3) 100%);}',
+      '.fg-spot3d.done{border-color:#8bc34a;background:radial-gradient(circle,#eefae0 0%,#5fa13c 72%,rgba(40,90,20,.3) 100%);box-shadow:0 0 14px rgba(139,195,74,.75);animation:none;opacity:.65;}',
+      '@keyframes fgPulse{from{transform:scale(.93)}to{transform:scale(1.08)}}'
+    ].join('');
+    document.head.appendChild(st);
   }
 
-  function tempColor(heat01) {
-    // heat01: 1 = oranye terang pijar, 0.5 = merah gelap, 0 = perak metalik dingin
+  function wrapCardLayout() {
+    if (!ui || ui.querySelector('.forge-top')) return;
+    var card = ui.querySelector('.forge-card');
+    if (!card) return;
+    var top = document.createElement('div');
+    top.className = 'forge-top';
+    var bot = document.createElement('div');
+    bot.className = 'forge-bot';
+    if (title) top.appendChild(title);
+    if (desc) top.appendChild(desc);
+    if (barEl) bot.appendChild(barEl);
+    if (progEl) bot.appendChild(progEl);
+    if (stat) bot.appendChild(stat);
+    var actions = ui.querySelector('.forge-actions');
+    if (actions) bot.appendChild(actions);
+    card.appendChild(top);
+    card.appendChild(bot);
+    spotLayer = document.createElement('div');
+    spotLayer.id = 'fgSpotLayer';
+    spotLayer.hidden = true;
+    ui.appendChild(spotLayer);
+  }
+
+  function tempColorObj(heat01) {
     var h = Math.max(0, Math.min(1, heat01));
     var r, g, b;
-    if (h >= 0.5) {
-      var u = (h - 0.5) * 2;
-      r = Math.round(178 + (255 - 178) * u);
-      g = Math.round(52 + (178 - 52) * u);
-      b = Math.round(30 + (48 - 30) * u);
+    if (h >= 0.65) {
+      var u = (h - 0.65) / 0.35;
+      r = 1; g = 0.62 + 0.32 * u; b = 0.14 + 0.48 * u;
+    } else if (h >= 0.3) {
+      var v = (h - 0.3) / 0.35;
+      r = 0.72 + 0.28 * v; g = 0.18 + 0.44 * v; b = 0.08 + 0.06 * v;
     } else {
-      var v = h * 2;
-      r = Math.round(138 + (178 - 138) * v);
-      g = Math.round(148 + (52 - 148) * v);
-      b = Math.round(162 + (30 - 162) * v);
+      var w = h / 0.3;
+      r = 0.62 + 0.1 * w; g = 0.66 - 0.48 * w; b = 0.72 - 0.64 * w;
     }
-    return 'rgb(' + r + ',' + g + ',' + b + ')';
+    return new THREE.Color(r, g, b);
   }
 
-  function toolPath(type) {
+  function matL(col, extra) {
+    var o = { color: col, fog: false };
+    if (extra) for (var k in extra) o[k] = extra[k];
+    return new THREE.MeshLambertMaterial(o);
+  }
+  function matB(col, extra) {
+    var o = { color: col, fog: false };
+    if (extra) for (var k in extra) o[k] = extra[k];
+    return new THREE.MeshBasicMaterial(o);
+  }
+
+  // Bangun kepala alat 3D (Beliung atau Palu)
+  function buildToolHead(type, mat) {
+    var g = new THREE.Group();
     if (type === 'hammer') {
-      // Siluet kepala palu berat (muka rata + ujung runcing/pencabut paku)
-      return 'M85,54 L235,54 L245,76 L235,98 L178,98 L172,110 L148,110 L142,98 L95,98 L72,82 Z';
+      var main = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.46, 0.56), mat);
+      g.add(main);
+      var faceL = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.22, 12), mat);
+      faceL.rotation.z = Math.PI / 2; faceL.position.x = -0.84; g.add(faceL);
+      var claw1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.18), mat);
+      claw1.position.set(0.95, -0.06, 0.14); claw1.rotation.z = -0.35; g.add(claw1);
+      var claw2 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.14, 0.18), mat);
+      claw2.position.set(0.95, -0.06, -0.14); claw2.rotation.z = -0.35; g.add(claw2);
+    } else {
+      var mid = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.34, 0.4), mat);
+      g.add(mid);
+      var l1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.24, 0.24), mat);
+      l1.position.set(-0.62, -0.06, 0); l1.rotation.z = 0.22; g.add(l1);
+      var l2 = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.65, 6), mat);
+      l2.position.set(-1.18, -0.24, 0); l2.rotation.z = 1.92; g.add(l2);
+      var r1 = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.24, 0.24), mat);
+      r1.position.set(0.62, -0.06, 0); r1.rotation.z = -0.22; g.add(r1);
+      var r2 = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.65, 6), mat);
+      r2.position.set(1.18, -0.24, 0); r2.rotation.z = -1.92; g.add(r2);
     }
-    // Siluet kepala beliung melengkung dua ujung
-    return 'M42,96 Q110,44 160,52 Q210,44 278,96 Q242,76 176,76 L176,92 L144,92 L144,76 Q78,76 42,96 Z';
+    return g;
   }
 
-  function hammerSpots(type) {
+  function buildHeroTool(type) {
+    var g = new THREE.Group();
+    var hMat = matL(0x7c502b);
+    var handle = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 2.2, 10), hMat);
+    handle.position.y = -0.7;
+    g.add(handle);
+    var steelMat = new THREE.MeshStandardMaterial({ color: 0xc2ccd8, metalness: 0.78, roughness: 0.28, fog: false });
+    var head = buildToolHead(type, steelMat);
+    head.position.y = 0.35;
+    g.add(head);
+    return g;
+  }
+
+  function hammerSpotWorld(type) {
     if (type === 'hammer') {
       return [
-        { x: 31, y: 51, lbl: '1' },
-        { x: 46, y: 51, lbl: '2' },
-        { x: 60, y: 51, lbl: '3' },
-        { x: 73, y: 51, lbl: '4' }
+        new THREE.Vector3(OX - 0.78, OY + 1.48, OZ),
+        new THREE.Vector3(OX - 0.22, OY + 1.48, OZ),
+        new THREE.Vector3(OX + 0.32, OY + 1.48, OZ),
+        new THREE.Vector3(OX + 0.85, OY + 1.44, OZ)
       ];
     }
     return [
-      { x: 22, y: 54, lbl: '1' },
-      { x: 41, y: 46, lbl: '2' },
-      { x: 59, y: 46, lbl: '3' },
-      { x: 78, y: 54, lbl: '4' }
+      new THREE.Vector3(OX - 1.05, OY + 1.28, OZ),
+      new THREE.Vector3(OX - 0.38, OY + 1.46, OZ),
+      new THREE.Vector3(OX + 0.38, OY + 1.46, OZ),
+      new THREE.Vector3(OX + 1.05, OY + 1.28, OZ)
     ];
   }
 
-  function spawnSparks(px, py) {
-    if (!stageEl) return;
-    for (var i = 0; i < 6; i++) {
-      var sp = document.createElement('div');
-      sp.className = 'fg-spark';
-      var ang = Math.random() * Math.PI * 2;
-      var dist = 18 + Math.random() * 28;
-      sp.style.left = px + '%';
-      sp.style.top = py + '%';
-      sp.style.setProperty('--dx', Math.round(Math.cos(ang) * dist) + 'px');
-      sp.style.setProperty('--dy', Math.round(Math.sin(ang) * dist - 10) + 'px');
-      stageEl.appendChild(sp);
-      setTimeout(function (el) { if (el.parentNode) el.parentNode.removeChild(el); }, 440, sp);
+  function ensureStudio() {
+    if (studio) return;
+    studio = new THREE.Group();
+    studio.position.set(OX, OY, OZ);
+
+    var room = new THREE.Mesh(
+      new THREE.SphereGeometry(12, 16, 12),
+      matB(0x160f0b, { side: THREE.BackSide })
+    );
+    studio.add(room);
+
+    var floor = new THREE.Mesh(
+      new THREE.CylinderGeometry(8, 8, 0.3, 24),
+      matL(0x2a2421)
+    );
+    floor.position.y = -0.15;
+    studio.add(floor);
+
+    var backGlow = new THREE.Mesh(
+      new THREE.CircleGeometry(3.2, 20),
+      matB(0x6e2408, { transparent: true, opacity: 0.35 })
+    );
+    backGlow.position.set(0, 2.2, -5.5);
+    studio.add(backGlow);
+
+    studio.add(new THREE.AmbientLight(0x4a3b34, 0.9));
+    fireLight = new THREE.PointLight(0xff7b1c, 2.8, 16, 1.4);
+    fireLight.position.set(0, 1.6, 1.6);
+    studio.add(fireLight);
+
+    rimLight = new THREE.DirectionalLight(0xaad4ff, 0.95);
+    rimLight.position.set(-4, 6, -4);
+    studio.add(rimLight);
+
+    spotLight = new THREE.PointLight(0xffcf88, 1.2, 12, 1.4);
+    spotLight.position.set(2.5, 4.2, 2.8);
+    studio.add(spotLight);
+
+    // ---------- 1. FURNACE (Tabung Pelebur Seng) ----------
+    gFurnace = new THREE.Group();
+    var hearth = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.65, 0.45, 14), matL(0x3a3736));
+    hearth.position.y = 0.22; gFurnace.add(hearth);
+    var coalBed = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.2, 0.14, 14), matB(0xff4a0a));
+    coalBed.position.y = 0.46; gFurnace.add(coalBed);
+
+    flames = [];
+    for (var fi = 0; fi < 7; fi++) {
+      var ang = (fi / 7) * Math.PI * 2;
+      var fl = new THREE.Mesh(
+        new THREE.ConeGeometry(0.24, 0.72, 6),
+        matB(fi % 2 ? 0xffaa1c : 0xff5a12, { transparent: true, opacity: 0.9 })
+      );
+      fl.position.set(Math.cos(ang) * 0.78, 0.8, Math.sin(ang) * 0.78);
+      fl.userData = { ang: ang, ph: fi * 0.9 };
+      gFurnace.add(fl);
+      flames.push(fl);
+    }
+
+    var cruOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.56, 1.28, 16, 1, true), matL(0x454c54, { side: THREE.DoubleSide }));
+    cruOuter.position.y = 1.18; gFurnace.add(cruOuter);
+    var cruRim = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.075, 8, 20), matL(0x6c7682));
+    cruRim.rotation.x = Math.PI / 2; cruRim.position.y = 1.82; gFurnace.add(cruRim);
+    var cruBase = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.12, 16), matL(0x30353b));
+    cruBase.position.y = 0.56; gFurnace.add(cruBase);
+
+    moltenCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.54, 1.0, 16), matB(0xff8c1a));
+    moltenCyl.position.y = 0.7; moltenCyl.scale.y = 0.08;
+    gFurnace.add(moltenCyl);
+
+    sheetMeshes = [];
+    for (var si = 0; si < 2; si++) {
+      var sh = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.86), matL(0xadb8c6));
+      sh.position.set(si === 0 ? -0.14 : 0.14, 3.2 + si * 0.65, 0);
+      sh.rotation.set(0.5, 0.3 * (si ? -1 : 1), 0.35);
+      gFurnace.add(sh);
+      sheetMeshes.push(sh);
+    }
+    studio.add(gFurnace);
+
+    // ---------- 2. MOLD (Tuang ke Cetakan) ----------
+    gMold = new THREE.Group();
+    var mTable = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.8, 2.2), matL(0x473324));
+    mTable.position.y = 0.4; gMold.add(mTable);
+    var mStone = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.44, 1.45), matL(0x34383f));
+    mStone.position.y = 1.02; gMold.add(mStone);
+    var mRim = new THREE.Mesh(new THREE.BoxGeometry(3.08, 0.08, 1.52), matL(0x565d68));
+    mRim.position.y = 1.24; gMold.add(mRim);
+
+    moldFillMat = matB(0xff9b1a);
+    moldFillGroup = new THREE.Group();
+    gMold.add(moldFillGroup);
+
+    pourCrucible = new THREE.Group();
+    pourCrucible.position.set(-1.3, 2.65, 0);
+    var pcBody = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.42, 0.95, 14), matL(0x4c545e));
+    pourCrucible.add(pcBody);
+    var pcGlow = new THREE.Mesh(new THREE.CylinderGeometry(0.49, 0.49, 0.12, 14), matB(0xffb429));
+    pcGlow.position.y = 0.44; pourCrucible.add(pcGlow);
+    gMold.add(pourCrucible);
+
+    pourStream = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 1.55, 10), matB(0xffc336));
+    pourStream.position.set(-0.62, 1.9, 0);
+    pourStream.rotation.z = -0.45;
+    gMold.add(pourStream);
+    studio.add(gMold);
+
+    // ---------- 3. WATER (Bak Pendingin) ----------
+    gWater = new THREE.Group();
+    var tub = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.05, 1.95), matL(0x4a3525));
+    tub.position.y = 0.52; gWater.add(tub);
+    var band1 = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.12, 2.03), matL(0x2d3238));
+    band1.position.y = 0.35; gWater.add(band1);
+    var band2 = new THREE.Mesh(new THREE.BoxGeometry(3.48, 0.12, 2.03), matL(0x2d3238));
+    band2.position.y = 0.85; gWater.add(band2);
+
+    waterSurf = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.16, 1.7),
+      matB(0x1f8cc0, { transparent: true, opacity: 0.78 })
+    );
+    waterSurf.rotation.x = -Math.PI / 2; waterSurf.position.y = 1.04;
+    gWater.add(waterSurf);
+
+    quenchArm = new THREE.Group();
+    var tong = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.2, 8), matL(0x3a3f46));
+    tong.position.y = 1.25; quenchArm.add(tong);
+    quenchMat = matL(0xff7a18, { emissive: 0xff5a0a, emissiveIntensity: 0.9 });
+    quenchArm.add(new THREE.Group());
+    gWater.add(quenchArm);
+    studio.add(gWater);
+
+    // ---------- 4. ANVIL (Tempa Interaktif) ----------
+    gAnvil = new THREE.Group();
+    var stump = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.75, 14), matL(0x523722));
+    stump.position.y = 0.37; gAnvil.add(stump);
+    var aBase = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.28, 1.15), matL(0x343940));
+    aBase.position.y = 0.88; gAnvil.add(aBase);
+    var aTop = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.34, 0.96), matL(0x4b525c));
+    aTop.position.y = 1.16; gAnvil.add(aTop);
+    var horn = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.85, 10), matL(0x434952));
+    horn.rotation.z = -Math.PI / 2; horn.position.set(1.75, 1.14, 0); gAnvil.add(horn);
+
+    anvilMat = matL(0xd4dde8, { emissive: 0x6e2408, emissiveIntensity: 0.5 });
+
+    bigHammer = new THREE.Group();
+    var bhPivot = new THREE.Group();
+    var bhHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 1.8, 8), matL(0x6e4422));
+    bhHandle.position.set(0, 0.9, 0); bhPivot.add(bhHandle);
+    var bhHead = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.42, 0.42), matL(0x5a626e));
+    bhHead.position.set(0, 1.75, 0); bhPivot.add(bhHead);
+    bigHammer.add(bhPivot);
+    bigHammer.position.set(0, 1.5, 1.6);
+    bigHammer.visible = false;
+    gAnvil.add(bigHammer);
+    studio.add(gAnvil);
+
+    // ---------- 5. HERO SPIN (Alat Selesai) ----------
+    gHero = new THREE.Group();
+    studio.add(gHero);
+
+    W.scene.add(studio);
+    syncToolGeometry(toolType());
+  }
+
+  function syncToolGeometry(type) {
+    if (!studio) return;
+    curType = type;
+
+    while (moldFillGroup.children.length) moldFillGroup.remove(moldFillGroup.children[0]);
+    var mf = buildToolHead(type, moldFillMat);
+    mf.position.y = 1.2;
+    mf.scale.set(0.95, 0.5, 0.95);
+    moldFillGroup.add(mf);
+
+    if (quenchTool && quenchArm) quenchArm.remove(quenchTool);
+    quenchTool = buildToolHead(type, quenchMat);
+    quenchTool.scale.set(0.95, 0.95, 0.95);
+    quenchArm.add(quenchTool);
+
+    if (anvilTool && gAnvil) gAnvil.remove(anvilTool);
+    anvilTool = buildToolHead(type, anvilMat);
+    anvilTool.position.set(0, 1.46, 0);
+    anvilTool.rotation.x = Math.PI / 2;
+    anvilTool.scale.set(0.95, 0.95, 0.95);
+    gAnvil.add(anvilTool);
+
+    while (gHero.children.length) gHero.remove(gHero.children[0]);
+    heroTool = buildHeroTool(type);
+    heroTool.position.y = 1.85;
+    gHero.add(heroTool);
+  }
+
+  function spawnParticles(x, y, z, count, col, kind) {
+    if (!studio) return;
+    var geo = kind === 'steam'
+      ? new THREE.SphereGeometry(0.16, 6, 5)
+      : new THREE.BoxGeometry(0.07, 0.07, 0.07);
+    var mat = matB(col, { transparent: true, opacity: kind === 'steam' ? 0.55 : 0.95 });
+    for (var i = 0; i < count; i++) {
+      var m = new THREE.Mesh(geo, mat.clone());
+      m.position.set(x + (Math.random() - 0.5) * 0.6, y, z + (Math.random() - 0.5) * 0.4);
+      studio.add(m);
+      particles.push({
+        m: m,
+        vx: (Math.random() - 0.5) * (kind === 'spark' ? 4.8 : 0.8),
+        vy: kind === 'spark' ? (1.8 + Math.random() * 3.8) : (0.9 + Math.random() * 1.4),
+        vz: (Math.random() - 0.5) * (kind === 'spark' ? 4.8 : 0.8),
+        life: 0,
+        max: kind === 'steam' ? (0.9 + Math.random() * 0.5) : (0.35 + Math.random() * 0.35),
+        kind: kind
+      });
     }
   }
 
-  function renderStage() {
-    if (!stageEl) return;
-    var type = toolType();
-    var html = '';
-    if (mode === 'furnace') {
-      var p = Math.max(0, Math.min(1, prog / 100));
-      var liqH = Math.round(12 + p * 44);
-      var liqY = 104 - liqH;
-      var glow = (0.35 + p * 0.65).toFixed(2);
-      var sheetVis = p < 0.45 ? '' : 'opacity="0.25"';
-      html = '<svg viewBox="0 0 320 150">' +
-        // Bara api di bawah tabung
-        '<ellipse cx="160" cy="126" rx="74" ry="14" fill="#ff5a14" opacity="' + glow + '"/>' +
-        '<path d="M116,124 Q132,96 146,124 Q160,86 174,124 Q190,94 204,124 Z" fill="#ffb126" opacity="' + glow + '"/>' +
-        // Tabung besi pelebur (crucible)
-        '<path d="M118,46 L202,46 L192,108 Q160,118 128,108 Z" fill="#3a4048" stroke="#68727f" stroke-width="3"/>' +
-        '<rect x="128" y="' + liqY + '" width="64" height="' + liqH + '" rx="4" fill="' + tempColor(0.55 + p * 0.45) + '"/>' +
-        // Lembaran seng masuk ke tabung pelebur
-        '<g class="fg-drop" ' + sheetVis + '><polygon points="138,24 176,18 184,48 146,54" fill="#9ea8b6" stroke="#dce4ef" stroke-width="2"/></g>' +
-        // Bibir tabung
-        '<ellipse cx="160" cy="46" rx="42" ry="8" fill="#23282e" stroke="#7c8796" stroke-width="2.5"/>' +
-        '</svg>';
-      stageEl.innerHTML = html;
-    } else if (mode === 'mold') {
-      var u = Math.max(0, Math.min(1, prog / 100));
-      var tilt = -12 - u * 44;
-      var streamOn = u > 0.02 && u < 0.99;
-      var fillCol = tempColor(0.85 + u * 0.15);
-      html = '<svg viewBox="0 0 320 150">' +
-        // Cetakan batu di bawah
-        '<rect x="28" y="64" width="264" height="68" rx="10" fill="#2a2d33" stroke="#575d68" stroke-width="3"/>' +
-        '<path d="' + toolPath(type) + '" fill="#15171b" stroke="#464b54" stroke-width="2.5"/>' +
-        '<clipPath id="fgMoldClip"><path d="' + toolPath(type) + '"/></clipPath>' +
-        '<rect x="28" y="' + (120 - u * 72) + '" width="264" height="' + (u * 78) + '" fill="' + fillCol + '" clip-path="url(#fgMoldClip)"/>' +
-        // Tabung besi miring menuangkan seng cair
-        '<g transform="translate(115,26) rotate(' + tilt.toFixed(1) + ')">' +
-        '<rect x="-22" y="-14" width="44" height="30" rx="5" fill="#464d57" stroke="#8590a0" stroke-width="2.5"/>' +
-        '<rect x="-18" y="-10" width="36" height="10" rx="2" fill="#ff9f1c"/>' +
-        '</g>' +
-        (streamOn ? '<path d="M126,34 Q146,56 156,78" stroke="#ffb732" stroke-width="9" stroke-linecap="round" fill="none"/>' : '') +
-        '</svg>';
-      stageEl.innerHTML = html;
-    } else if (mode === 'water') {
-      var heat = Math.max(0, Math.min(1, prog / 100));
-      var col = tempColor(heat);
-      var steamCount = Math.max(0, Math.round(heat * 5));
-      var steamHtml = '';
-      for (var s = 0; s < steamCount; s++) {
-        steamHtml += '<div class="fg-steam" style="left:' + (26 + s * 12) + '%;animation-delay:' + (s * 0.22).toFixed(2) + 's"></div>';
+  function updateParticles(dt) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.life += dt;
+      if (p.life >= p.max) {
+        studio.remove(p.m);
+        p.m.material.dispose();
+        particles.splice(i, 1);
+        continue;
       }
-      html = '<svg viewBox="0 0 320 150">' +
-        // Bak air pendingin
-        '<rect x="36" y="72" width="248" height="62" rx="8" fill="#1e242c" stroke="#535c68" stroke-width="3"/>' +
-        '<rect x="42" y="84" width="236" height="44" rx="4" fill="#1b6b8f" opacity="0.82"/>' +
-        // Kepala beliung / palu dicelupkan
-        '<g transform="translate(0,18)"><path d="' + toolPath(type) + '" fill="' + col + '" stroke="#22262c" stroke-width="2.5"/></g>' +
-        '<path d="M44,86 Q95,80 140,86 T235,86 T276,86" stroke="#7dd8ff" stroke-width="3" fill="none" opacity="0.85"/>' +
-        '</svg>' + steamHtml;
-      stageEl.innerHTML = html;
-    } else if (mode === 'hammer') {
-      // Hanya render ulang SVG kalau belum ada spot tombol
-      var doneAll = partHits.reduce(function (a, b) { return a + b; }, 0);
-      var avg = doneAll / (4 * PARTS_NEED);
-      var metal = tempColor(0.38 * (1 - avg));
-      if (!stageEl.querySelector('.fg-spot')) {
-        html = '<svg viewBox="0 0 320 150">' +
-          '<rect x="24" y="102" width="272" height="32" rx="6" fill="#2d3138" stroke="#545b66" stroke-width="2.5"/>' +
-          '<path id="fgHammerMetal" d="' + toolPath(type) + '" fill="' + metal + '" stroke="#d5dde6" stroke-width="2"/>' +
-          '</svg>';
-        stageEl.innerHTML = html;
-        var spots = hammerSpots(type);
-        spots.forEach(function (sp, idx) {
-          var b = document.createElement('button');
-          b.type = 'button';
-          b.className = 'fg-spot';
-          b.style.left = sp.x + '%';
-          b.style.top = sp.y + '%';
-          b.textContent = sp.lbl;
-          b.addEventListener('click', function () { hitPart(idx, b, sp.x, sp.y); });
-          stageEl.appendChild(b);
-        });
+      var u = p.life / p.max;
+      p.m.position.x += p.vx * dt;
+      p.m.position.y += p.vy * dt;
+      p.m.position.z += p.vz * dt;
+      if (p.kind === 'spark') {
+        p.vy -= 9.5 * dt;
+        p.m.material.opacity = 1 - u;
+        p.m.scale.setScalar(1 - u * 0.6);
       } else {
-        var mEl = document.getElementById('fgHammerMetal');
-        if (mEl) mEl.setAttribute('fill', metal);
+        p.m.scale.setScalar(0.8 + u * 2.2);
+        p.m.material.opacity = 0.55 * (1 - u);
       }
+    }
+  }
+
+  function showOnlyStage(m) {
+    if (!studio) return;
+    gFurnace.visible = (m === 'furnace');
+    gMold.visible = (m === 'mold');
+    gWater.visible = (m === 'water');
+    gAnvil.visible = (m === 'hammer');
+    gHero.visible = (m === 'done');
+  }
+
+  function clearSpots() {
+    if (!spotLayer) return;
+    spotLayer.innerHTML = '';
+    spotEls = [];
+  }
+
+  function buildSpots() {
+    clearSpots();
+    if (!spotLayer) return;
+    var pts = hammerSpotWorld(curType);
+    pts.forEach(function (wp, idx) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'fg-spot3d';
+      b.textContent = String(idx + 1);
+      b.addEventListener('click', function () { hitPart(idx, b, wp); });
+      spotLayer.appendChild(b);
+      spotEls.push({ el: b, wp: wp });
+    });
+  }
+
+  function projectSpots() {
+    if (!active || mode !== 'hammer' || !spotLayer || spotLayer.hidden) return;
+    var cam = W.camera, w = window.innerWidth, h = window.innerHeight;
+    var v = new THREE.Vector3();
+    for (var i = 0; i < spotEls.length; i++) {
+      var s = spotEls[i];
+      v.copy(s.wp).project(cam);
+      s.el.style.left = ((v.x * 0.5 + 0.5) * w).toFixed(1) + 'px';
+      s.el.style.top = ((-v.y * 0.5 + 0.5) * h).toFixed(1) + 'px';
     }
   }
 
@@ -212,17 +479,28 @@
     var total = partHits.reduce(function (a, b) { return a + b; }, 0);
     var need = 4 * PARTS_NEED;
     prog = (total / need) * 100;
-    stat.textContent = 'Tempa ' + toolName() + ': ' + total + ' / ' + need;
-    render();
-    renderStage();
+    if (stat) stat.textContent = 'Tempa ' + toolName() + ': ' + total + ' / ' + need;
+    if (anvilMat) {
+      var avg = total / need;
+      var c = tempColorObj(0.45 * (1 - avg));
+      anvilMat.color.copy(c);
+      anvilMat.emissive.copy(tempColorObj(0.55 * (1 - avg)));
+      anvilMat.emissiveIntensity = 0.65 * (1 - avg);
+    }
+    renderBar();
   }
 
-  function hitPart(idx, el, sx, sy) {
+  function hitPart(idx, el, wp) {
     if (!active || mode !== 'hammer') return;
     if (partHits[idx] >= PARTS_NEED) return;
     partHits[idx]++;
-    spawnSparks(sx, sy);
-    if (window.Sfx) Sfx.tone(560 + partHits[idx] * 140 + idx * 45, 190, 0.12, 0.18, 'triangle');
+    shake = 0.22;
+    hammerAnim = { t: 0, on: true, tx: wp.x - OX, tz: wp.z - OZ };
+    spawnParticles(wp.x - OX, wp.y - OY + 0.1, wp.z - OZ, 16, 0xffd25a, 'spark');
+    if (window.Sfx) {
+      Sfx.tone(620 + partHits[idx] * 140 + idx * 40, 180, 0.14, 0.22, 'triangle');
+      Sfx.tone(180, 90, 0.08, 0.16, 'square');
+    }
     if (partHits[idx] >= PARTS_NEED) {
       el.classList.remove('half');
       el.classList.add('done');
@@ -231,14 +509,12 @@
       el.classList.add('half');
     }
     updateHammerStat();
-    var allDone = partHits.every(function (v) { return v >= PARTS_NEED; });
-    if (allDone) {
+    if (partHits.every(function (v) { return v >= PARTS_NEED; })) {
       step = 4;
       setTimeout(function () {
         if (!active || mode !== 'hammer') return;
-        stopLoop();
-        completeTool();
-      }, 280);
+        startMode('done');
+      }, 360);
     }
   }
 
@@ -258,27 +534,223 @@
 
   function setBusy(v) {
     active = v;
-    if (stageEl) stageEl.style.display = v ? '' : 'none';
-    if (ui) ui.hidden = !v;
+    if (studio) studio.visible = v;
+    if (ui) {
+      ui.hidden = !v;
+      ui.classList.toggle('fs', v);
+    }
+    if (spotLayer) spotLayer.hidden = !(v && mode === 'hammer');
     var hud = $('hud');
-    if (hud) hud.classList.toggle('forging', v);
+    if (hud) {
+      hud.classList.toggle('forging', v);
+      hud.classList.toggle('forge-fs', v);
+    }
   }
 
   function stopLoop() {
     if (raf) { cancelAnimationFrame(raf); raf = null; }
+    clearSpots();
     setBusy(false);
   }
 
-  function render() {
+  function renderBar() {
     if (cursor) cursor.style.left = pos + '%';
     if (fill) fill.style.width = Math.max(0, Math.min(100, prog)) + '%';
+  }
+
+  function startMode(m) {
+    injectCSS();
+    wrapCardLayout();
+    ensureStudio();
+    var wantType = toolType();
+    if (wantType !== curType) syncToolGeometry(wantType);
+
+    mode = m;
+    stageT = 0;
+    shake = 0;
+    pulse = 0;
+    showOnlyStage(m);
+    clearSpots();
+    if (spotLayer) spotLayer.hidden = (m !== 'hammer');
+    if (barEl) barEl.style.display = (m === 'hammer' || m === 'done') ? 'none' : '';
+    if (progEl) progEl.style.display = (m === 'done') ? 'none' : '';
+    if (btn) btn.style.display = (m === 'hammer' || m === 'done') ? 'none' : '';
+    if (btnClose) btnClose.style.display = (m === 'done') ? 'none' : '';
+
+    if (m === 'furnace') {
+      prog = 0; pos = 10; dir = 1;
+      title.textContent = '1 / 4  •  Tabung Pelebur Seng';
+      desc.textContent = 'Tekan POMPA API saat garis di area oranye sampai seng cair penuh!';
+      zone.style.left = '38%'; zone.style.width = '28%';
+      zone.className = 'forge-zone hot';
+      fill.className = 'hot';
+      btn.textContent = '\uD83D\uDD25 POMPA API';
+      stat.textContent = 'Pelelehan: 0%';
+      sheetMeshes.forEach(function (sh, idx) {
+        sh.visible = true;
+        sh.position.y = 3.6 + idx * 0.7;
+      });
+    } else if (m === 'mold') {
+      prog = 0; pos = 8; dir = 1;
+      title.textContent = '2 / 4  •  Tuang Cetakan ' + toolName();
+      desc.textContent = 'Tekan TUANG saat garis di area hijau untuk mengisi cetakan ' + toolName().toLowerCase() + '!';
+      zone.style.left = '34%'; zone.style.width = '32%';
+      zone.className = 'forge-zone good';
+      fill.className = 'good';
+      btn.textContent = '\uD83E\uDED7 TUANG SENG CAIR';
+      stat.textContent = 'Cetakan ' + toolName() + ': 0%';
+    } else if (m === 'water') {
+      prog = 100; pos = 50; dir = 1;
+      title.textContent = '3 / 4  •  Pendinginan ' + toolName();
+      desc.textContent = 'Tekan CELUPKAN terus sampai logam berubah perak & dingin!';
+      zone.style.left = '0%'; zone.style.width = '100%';
+      zone.className = 'forge-zone cool';
+      fill.className = 'hot';
+      btn.textContent = '\uD83D\uDCA7 CELUPKAN';
+      stat.textContent = 'Suhu ' + toolName() + ': 100%';
+    } else if (m === 'hammer') {
+      partHits = [0, 0, 0, 0];
+      prog = 0;
+      title.textContent = '4 / 4  •  Tempa ' + toolName();
+      desc.textContent = 'Ketuk 4 titik pijar langsung di atas ' + toolName().toLowerCase() + ' (masing-masing 2x)!';
+      fill.className = 'good';
+      buildSpots();
+      updateHammerStat();
+    } else if (m === 'done') {
+      doneT = 0;
+      title.textContent = toolName() + ' Selesai Ditempa!';
+      desc.textContent = 'Senjata baru siap digunakan.';
+      stat.textContent = '';
+      spawnParticles(0, 1.9, 0, 28, 0xffe488, 'spark');
+      if (window.Sfx) Sfx.tone(520, 880, 0.35, 0.2, 'triangle');
+    }
+    renderBar();
+    setBusy(true);
+    lastT = performance.now();
+    if (raf) cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(loop);
+  }
+
+  function cam(dt) {
+    if (!active || !studio) return null;
+    stageT += dt;
+    shake = Math.max(0, shake - dt * 1.4);
+    pulse = Math.max(0, pulse - dt * 3.0);
+    var sx = (Math.random() - 0.5) * shake * 0.45;
+    var sy = (Math.random() - 0.5) * shake * 0.45;
+
+    if (mode === 'furnace') {
+      var ang = Math.sin(stageT * 0.45) * 0.45;
+      var dist = 4.25 - pulse * 0.32;
+      return [OX + Math.sin(ang) * dist + sx, OY + 2.35 + sy, OZ + Math.cos(ang) * dist, OX, OY + 1.25, OZ];
+    }
+    if (mode === 'mold') {
+      var ang2 = 0.28 + Math.sin(stageT * 0.5) * 0.18;
+      return [OX + Math.sin(ang2) * 4.4 + sx, OY + 2.65 + sy, OZ + Math.cos(ang2) * 4.3, OX, OY + 1.35, OZ];
+    }
+    if (mode === 'water') {
+      var ang3 = Math.sin(stageT * 0.4) * 0.32;
+      return [OX + Math.sin(ang3) * 4.3 + sx, OY + 2.3 + sy, OZ + Math.cos(ang3) * 4.1, OX, OY + 1.0, OZ];
+    }
+    if (mode === 'hammer') {
+      return [OX + sx, OY + 3.45 + sy, OZ + 2.95, OX, OY + 1.35, OZ - 0.05];
+    }
+    if (mode === 'done') {
+      var da = stageT * 1.35;
+      return [OX + Math.sin(da) * 3.6, OY + 2.3, OZ + Math.cos(da) * 3.6, OX, OY + 1.8, OZ];
+    }
+    return null;
+  }
+
+  function updateStudio(dt) {
+    if (!active || !studio) return;
+    updateParticles(dt);
+
+    if (mode === 'furnace') {
+      var p = Math.max(0, Math.min(1, prog / 100));
+      fireLight.intensity = 2.4 + p * 3.2 + Math.sin(stageT * 14) * 0.45 + pulse * 1.6;
+      flames.forEach(function (fl) {
+        var ph = stageT * (7 + p * 6) + fl.userData.ph;
+        fl.scale.y = 0.65 + p * 0.95 + Math.sin(ph) * 0.25 + pulse * 0.5;
+      });
+      moltenCyl.scale.y = 0.12 + p * 1.05;
+      moltenCyl.position.y = 0.6 + moltenCyl.scale.y * 0.48;
+      moltenCyl.material.color.copy(tempColorObj(0.65 + p * 0.35));
+      sheetMeshes.forEach(function (sh, idx) {
+        if (sh.position.y > 1.25) {
+          sh.position.y = Math.max(1.2, sh.position.y - dt * 2.8);
+          sh.rotation.z += dt * 0.8;
+        }
+        sh.visible = p < (0.45 + idx * 0.25);
+      });
+      emberTimer += dt;
+      if (emberTimer > 0.22) {
+        emberTimer = 0;
+        spawnParticles(0, 1.5, 0, 2, 0xffaa2b, 'spark');
+      }
+    } else if (mode === 'mold') {
+      var u = Math.max(0, Math.min(1, prog / 100));
+      fireLight.intensity = 2.8 + u * 2.0 + Math.sin(stageT * 10) * 0.3;
+      pourCrucible.rotation.z = -0.55 - u * 0.68;
+      pourStream.visible = u > 0.02 && u < 0.99;
+      pourStream.scale.x = 0.6 + (pulse * 0.65);
+      moldFillGroup.scale.y = Math.max(0.08, u);
+      moldFillGroup.position.y = 1.2 * (1 - Math.max(0.08, u));
+      moldFillMat.color.copy(tempColorObj(0.85 + u * 0.15));
+      emberTimer += dt;
+      if (pourStream.visible && emberTimer > 0.16) {
+        emberTimer = 0;
+        spawnParticles(-0.1, 1.4, 0, 2, 0xffc63a, 'spark');
+      }
+    } else if (mode === 'water') {
+      var heat = Math.max(0, Math.min(1, prog / 100));
+      fireLight.intensity = 0.8 + heat * 2.5;
+      var col = tempColorObj(heat);
+      quenchMat.color.copy(col);
+      quenchMat.emissive.copy(col);
+      quenchMat.emissiveIntensity = heat * 0.95;
+      quenchArm.position.y = 0.45 + (heat * 0.85) - pulse * 0.38;
+      steamTimer += dt;
+      if (steamTimer > (0.12 + (1 - heat) * 0.25)) {
+        steamTimer = 0;
+        if (heat > 0.08) spawnParticles(0, 1.05, 0, 2, 0xe8f4ff, 'steam');
+      }
+    } else if (mode === 'hammer') {
+      fireLight.intensity = 1.5 + pulse * 1.5;
+      if (hammerAnim.on) {
+        hammerAnim.t += dt * 7.5;
+        var ht = hammerAnim.t;
+        bigHammer.visible = true;
+        bigHammer.position.set(hammerAnim.tx, 1.5, hammerAnim.tz + 1.45);
+        if (ht < 1) {
+          bigHammer.rotation.x = -0.9 + ht * 1.35;
+        } else if (ht < 2) {
+          bigHammer.rotation.x = 0.45 - (ht - 1) * 1.35;
+        } else {
+          hammerAnim.on = false;
+          bigHammer.visible = false;
+        }
+      }
+      projectSpots();
+    } else if (mode === 'done') {
+      doneT += dt;
+      fireLight.intensity = 2.6;
+      if (heroTool) {
+        heroTool.rotation.y = doneT * 2.1;
+        heroTool.rotation.z = Math.sin(doneT * 2.0) * 0.16;
+        heroTool.position.y = 1.7 + Math.sin(doneT * 2.5) * 0.14;
+      }
+      if (doneT >= 2.15) {
+        stopLoop();
+        completeTool();
+      }
+    }
   }
 
   function loop(now) {
     if (!active) return;
     var dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
     lastT = now;
-    stageAnimT += dt;
     if (mode === 'furnace') {
       pos += dir * 92 * dt;
       if (pos >= 98) { pos = 98; dir = -1; }
@@ -288,62 +760,11 @@
       if (pos >= 98) { pos = 98; dir = -1; }
       if (pos <= 2) { pos = 2; dir = 1; }
     } else if (mode === 'water') {
-      prog = Math.min(100, prog + 5 * dt);
-      stat.textContent = 'Suhu ' + toolName() + ': ' + Math.round(prog) + '%';
-      renderStage();
+      prog = Math.min(100, prog + 4 * dt);
+      if (stat) stat.textContent = 'Suhu ' + toolName() + ': ' + Math.round(prog) + '%';
     }
-    render();
-    raf = requestAnimationFrame(loop);
-  }
-
-  function startMode(m) {
-    ensureUI();
-    mode = m;
-    stageAnimT = 0;
-    if (barEl) barEl.style.display = (m === 'hammer') ? 'none' : '';
-    if (btn) btn.style.display = (m === 'hammer') ? 'none' : '';
-
-    if (m === 'furnace') {
-      prog = 0; pos = 10; dir = 1;
-      title.textContent = '1. Tabung Pelebur Seng';
-      desc.textContent = 'Seng masuk ke tabung besi! Pompa api saat garis di area oranye.';
-      zone.style.left = '38%'; zone.style.width = '28%';
-      zone.className = 'forge-zone hot';
-      fill.className = 'hot';
-      btn.textContent = '\uD83D\uDD25 POMPA API';
-      stat.textContent = 'Pelelehan: 0%';
-    } else if (m === 'mold') {
-      prog = 0; pos = 8; dir = 1;
-      title.textContent = '2. Tuang ke Cetakan ' + toolName();
-      desc.textContent = 'Tekan TUANG saat garis di area hijau untuk mengisi cetakan ' + toolName().toLowerCase() + '!';
-      zone.style.left = '34%'; zone.style.width = '32%';
-      zone.className = 'forge-zone good';
-      fill.className = 'good';
-      btn.textContent = '\uD83E\uDED7 TUANG SENG CAIR';
-      stat.textContent = 'Cetakan ' + toolName() + ': 0%';
-    } else if (m === 'water') {
-      prog = 100; pos = 50; dir = 1;
-      title.textContent = '3. Dinginkan ' + toolName();
-      desc.textContent = 'Tekan CELUPKAN sampai besi berubah dingin & perak!';
-      zone.style.left = '0%'; zone.style.width = '100%';
-      zone.className = 'forge-zone cool';
-      fill.className = 'hot';
-      btn.textContent = '\uD83D\uDCA7 CELUPKAN';
-      stat.textContent = 'Suhu ' + toolName() + ': 100%';
-    } else if (m === 'hammer') {
-      partHits = [0, 0, 0, 0];
-      prog = 0;
-      title.textContent = '4. Tempa Bagian ' + toolName();
-      desc.textContent = 'Ketuk ke-4 titik menyala di atas ' + toolName().toLowerCase() + ' (masing-masing 2x)!';
-      fill.className = 'good';
-      if (stageEl) stageEl.innerHTML = '';
-      updateHammerStat();
-    }
-    renderStage();
-    render();
-    setBusy(true);
-    lastT = performance.now();
-    if (raf) cancelAnimationFrame(raf);
+    updateStudio(dt);
+    renderBar();
     raf = requestAnimationFrame(loop);
   }
 
@@ -354,7 +775,9 @@
     if (isP2Hammer && window.MpStory && MpStory.hasHammer()) { step = 4; return; }
 
     if (kind === 'furnace') {
-      if (step > 0) { if (window.Game && Game.note) Game.note('Seng sudah dilebur. Lanjut ke Meja Cetakan!'); return; }
+      if (step === 1) { startMode('mold'); return; }
+      if (step === 2) { startMode('water'); return; }
+      if (step === 3) { startMode('hammer'); return; }
       if (isP2Hammer && NPC.count('iron') < 1) {
         if (window.Game && Game.note) Game.note('Butuh 1 seng untuk menempa Palu!');
         return;
@@ -366,7 +789,7 @@
       startMode('furnace');
     } else if (kind === 'mold') {
       if (step === 0) { if (window.Game && Game.note) Game.note('Lebur seng di Tabung Pelebur dulu!'); return; }
-      if (step === 2) { if (window.Game && Game.note) Game.note('Sudah dituang! Dinginkan di Bak Air.'); return; }
+      if (step === 2) { startMode('water'); return; }
       if (step === 3) { startMode('hammer'); return; }
       startMode('mold');
     } else if (kind === 'water') {
@@ -381,38 +804,41 @@
       if (!active) return;
       if (mode === 'furnace') {
         var inZone = pos >= 38 && pos <= 66;
-        prog = Math.min(100, prog + (inZone ? 34 : 12));
-        if (window.Sfx) Sfx.tone(inZone ? 260 : 140, inZone ? 420 : 120, 0.12, 0.12, 'sawtooth');
+        prog = Math.min(100, prog + (inZone ? 34 : 14));
+        pulse = 1;
+        shake = inZone ? 0.14 : 0.05;
+        spawnParticles(0, 1.55, 0, inZone ? 14 : 5, 0xffc13b, 'spark');
+        if (window.Sfx) Sfx.tone(inZone ? 260 : 140, inZone ? 420 : 120, 0.12, 0.14, 'sawtooth');
         stat.textContent = 'Pelelehan: ' + Math.round(prog) + '%';
-        renderStage();
         if (prog >= 100) {
           step = 1;
-          stopLoop();
-          if (window.Game && Game.note) Game.note('Seng cair siap! Lanjut ke Meja Cetakan.');
+          setTimeout(function () { if (active && mode === 'furnace') startMode('mold'); }, 320);
         }
       } else if (mode === 'mold') {
         var hit = pos >= 34 && pos <= 66;
-        prog = Math.min(100, prog + (hit ? 34 : 12));
+        prog = Math.min(100, prog + (hit ? 34 : 14));
+        pulse = 1;
+        shake = hit ? 0.1 : 0.04;
+        spawnParticles(-0.1, 1.35, 0, hit ? 10 : 4, 0xffaa22, 'spark');
         if (window.Sfx) Sfx.tone(hit ? 380 : 170, hit ? 210 : 100, 0.14, 0.15, 'triangle');
         stat.textContent = 'Cetakan ' + toolName() + ': ' + Math.round(prog) + '%';
-        renderStage();
         if (prog >= 100) {
           step = 2;
-          stopLoop();
-          if (window.Game && Game.note) Game.note('Cetakan ' + toolName() + ' penuh! Dinginkan di Bak Air.');
+          setTimeout(function () { if (active && mode === 'mold') startMode('water'); }, 360);
         }
       } else if (mode === 'water') {
         prog = Math.max(0, prog - 24);
-        if (window.Sfx) Sfx.tone(920, 320, 0.15, 0.1, 'sine');
+        pulse = 1;
+        shake = 0.08;
+        spawnParticles(0, 1.05, 0, 8, 0xe8f6ff, 'steam');
+        if (window.Sfx) Sfx.tone(920, 320, 0.16, 0.12, 'sine');
         stat.textContent = 'Suhu ' + toolName() + ': ' + Math.round(prog) + '%';
-        renderStage();
         if (prog <= 0) {
           step = 3;
-          // Langsung masuk tahap 4: Tempa bagian-bagian alat!
-          startMode('hammer');
+          setTimeout(function () { if (active && mode === 'water') startMode('hammer'); }, 380);
         }
       }
-      render();
+      renderBar();
     });
   }
   if (btnClose) btnClose.addEventListener('click', stopLoop);
@@ -425,7 +851,7 @@
     if (!sp) return null;
     var fx = -Math.sin(yaw), fz = -Math.cos(yaw);
     var list = [
-      { k: 'furnace', x: sp.furnace.x, z: sp.furnace.z, icon: '\uD83D\uDD25', lbl: 'Lebur' },
+      { k: 'furnace', x: sp.furnace.x, z: sp.furnace.z, icon: '\uD83D\uDD25', lbl: step === 0 ? 'Lebur' : 'Lanjut' },
       { k: 'mold', x: sp.mold.x, z: sp.mold.z, icon: '\u2692\uFE0F', lbl: step === 3 ? 'Tempa' : 'Tuang' },
       { k: 'water', x: sp.water.x, z: sp.water.z, icon: '\uD83D\uDCA7', lbl: step === 3 ? 'Tempa' : 'Dinginkan' }
     ];
@@ -443,6 +869,7 @@
   window.Forge = {
     target: target,
     open: open,
+    cam: cam,
     busy: function () { return active; },
     syncPick: function (hasPick) { step = hasPick ? 4 : 0; stopLoop(); },
     reset: function () { step = 0; partHits = [0, 0, 0, 0]; stopLoop(); }
