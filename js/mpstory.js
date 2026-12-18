@@ -61,6 +61,37 @@
     return g;
   }
 
+  function makeGrave(x, y, z) {
+    var g = new THREE.Group();
+    g.position.set(x, y, z);
+    var dirt = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.62, 0.88, 0.34, 12),
+      new THREE.MeshStandardMaterial({ color: 0x4c3624, roughness: 0.95 })
+    );
+    dirt.scale.set(1.0, 1.0, 1.7);
+    dirt.position.y = 0.14;
+    var post = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.95, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x5c422a, roughness: 0.9 })
+    );
+    post.position.set(0, 0.56, -0.78);
+    var bar = new THREE.Mesh(
+      new THREE.BoxGeometry(0.56, 0.1, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0x5c422a, roughness: 0.9 })
+    );
+    bar.position.set(0, 0.78, -0.78);
+    // Topi tua Kakek di atas gundukan makam
+    var hatMat = new THREE.MeshStandardMaterial({ color: 0x555d47, roughness: 0.9 });
+    var hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.1, 14), hatMat);
+    hatTop.position.set(0, 0.34, -0.2);
+    var hatBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.25, 0.02, 14), hatMat);
+    hatBrim.position.set(0, 0.3, -0.2);
+    g.add(dirt, post, bar, hatTop, hatBrim);
+    g.visible = false;
+    addObj(g);
+    return g;
+  }
+
   function makeRocks(x, y, z) {
     var list = [];
     for (var i = 0; i < 10; i++) {
@@ -216,10 +247,12 @@
     return [
       { a: 0.4, b: 3.6, s: mc + ': "Tidak! Aku tidak akan meninggalkanmu!"' },
       { a: 4.0, b: 7.8, s: 'Kami berlari keluar menuju mulut gua—BUMM! Tanah longsor menimpa Kakek!' },
-      { a: 8.2, b: 12.2, s: mc + ' menangis sejadi-jadinya. ' + p2 + ' menepuk bahunya: "Yang sabar yaa... \uD83D\uDE14"' },
-      { a: 12.6, b: 16.6, s: 'Kami pulang membangun perahu bersama. Saatnya ' + p2 + ' berlayar pergi.' },
-      { a: 17.0, b: 21.0, s: 'Beberapa hari kemudian, saat memancing, ' + mc + ' melihat dirinya menua seperti Kakek.' },
-      { a: 21.4, b: 25.0, s: 'Seorang anak penambang masuk ke rumah. "Akhirnya kau datang juga, Nak..."' }
+      { a: 8.2, b: 12.2, s: mc + ' menangis sejadi-jadinya.' + (hasRoleP2() ? (' ' + p2 + ' menepuk bahunya: "Yang sabar yaa... \uD83D\uDE14"') : '') },
+      { a: 12.6, b: 16.4, s: 'Esok harinya... ' + mc + ' kembali ke reruntuhan untuk membawa Kakek pulang.' },
+      { a: 16.8, b: 21.2, s: 'Di dekat rumah tua, ' + mc + ' menguburkan Kakek dan menaruh topi tuanya di atas makam.' },
+      { a: 21.6, b: 25.8, s: hasRoleP2() ? ('Kami membangun perahu bersama. Saatnya ' + p2 + ' berlayar pergi.') : 'Sejak hari itu, pulau ini terasa jauh lebih sepi.' },
+      { a: 26.2, b: 30.2, s: 'Beberapa tahun kemudian, saat memancing, ' + mc + ' melihat bayangannya menua seperti Kakek.' },
+      { a: 30.6, b: 34.0, s: 'Seorang anak penambang masuk ke rumah. "Akhirnya kau datang juga, Nak..."' }
     ];
   }
 
@@ -280,15 +313,19 @@
     } else if (kind === 'end' && endKind === 2) {
       var my = W.height(mn.x, mn.z);
       props.rocks = makeRocks(mn.x, my, mn.z + 2.5);
+      var gyH = W.height(hs.x + 6.5, hs.z + 3.5);
+      props.grave = makeGrave(hs.x + 6.5, gyH, hs.z + 3.5);
       var kakek = spawnAvatar('p3', 'p3', role !== 'p3', 0);
       if (kakek) {
         kakek.grp.position.set(mn.x + 0.8, my, mn.z + 3.0);
         kakek.grp.rotation.y = Math.PI;
       }
       var mc2 = spawnAvatar('mc', 'mc', true, 0);
-      var p22 = spawnAvatar('p2', 'p2', true, 0);
       if (mc2) { mc2.grp.position.set(mn.x - 0.8, my, mn.z + 7.2); mc2.grp.rotation.y = Math.PI; }
-      if (p22) { p22.grp.position.set(mn.x + 0.7, my, mn.z + 7.8); p22.grp.rotation.y = Math.PI; }
+      if (hasRoleP2() || role === 'p2') {
+        var p22 = spawnAvatar('p2', 'p2', true, 0);
+        if (p22) { p22.grp.position.set(mn.x + 0.7, my, mn.z + 7.8); p22.grp.rotation.y = Math.PI; }
+      }
       if (role === 'p3') {
         var ghost = spawnAvatar('ghost', 'p3', false, 0.55);
         if (ghost) {
@@ -306,7 +343,7 @@
       else { subs = introP3Subs(); dur = 16.6; }
     } else {
       if (endKind === 1) { subs = end1Subs(role); dur = role === 'mc' ? 14.5 : (role === 'p3' ? (hasRoleP2() ? 25.0 : 17.5) : 18.0); }
-      else { subs = end2Subs(role); dur = role === 'p3' ? 19.0 : 25.6; }
+      else { subs = end2Subs(role); dur = role === 'p3' ? 19.0 : 34.6; }
     }
     setupSceneActors(kind, role, endKind || 1);
     active = { kind: kind, role: role, endKind: endKind || 1, t: 0, dur: dur, subs: subs, onDone: onDone };
@@ -454,46 +491,79 @@
         }
       } else if (active.kind === 'end' && active.endKind === 2) {
         var my = W.height(mn.x, mn.z);
-        var lu = sm(3.8, 5.6, t);
-        if (props.rocks) {
-          props.rocks.forEach(function (r, idx) {
-            r.visible = t >= 3.6;
-            r.position.y = lerp(my + 7 + (idx % 3) * 1.4, my + 0.45 + Math.floor(idx / 4) * 0.72, lu);
-          });
-        }
-        if (actors.p3) {
-          actors.p3.grp.position.set(mn.x + 0.8, my - lu * 0.85, mn.z + 3.0);
-        }
-        var walkAway = sm(8.5, 16.5, t);
-        if (actors.mc && actors.p2) {
-          actors.mc.grp.position.set(mn.x - 0.8, my, mn.z + 7.2 + walkAway * 16);
-          actors.p2.grp.position.set(mn.x + 0.7, my, mn.z + 7.8 + walkAway * 16);
-          if (t < 8.5) {
-            faceTo(actors.mc, mn.x + 0.8, mn.z + 3.0);
-            faceTo(actors.p2, mn.x - 0.8, mn.z + 7.2);
-            actors.mc.bodyGrp.position.y = t > 7.0 ? -0.25 : 0;
-            actors.p2.armL.rotation.x = t > 7.0 ? -1.1 : 0;
+        var gravePhase = role !== 'p3' && t >= 15.8;
+        if (!gravePhase) {
+          if (props.grave) props.grave.visible = false;
+          var lu = sm(3.8, 5.6, t);
+          if (props.rocks) {
+            props.rocks.forEach(function (r, idx) {
+              r.visible = t >= 3.6;
+              r.position.y = lerp(my + 7 + (idx % 3) * 1.4, my + 0.45 + Math.floor(idx / 4) * 0.72, lu);
+            });
+          }
+          if (actors.p3) {
+            actors.p3.grp.position.set(mn.x + 0.8, my - lu * 0.85, mn.z + 3.0);
+          }
+          var walkAway = sm(8.5, 15.5, t);
+          if (actors.mc) {
+            actors.mc.grp.position.set(mn.x - 0.8, my, mn.z + 7.2 + walkAway * 16);
+            if (t < 8.5) {
+              faceTo(actors.mc, mn.x + 0.8, mn.z + 3.0);
+              actors.mc.bodyGrp.position.y = t > 7.0 ? -0.25 : 0;
+            } else {
+              actors.mc.grp.rotation.y = Math.PI;
+              animWalk(actors.mc, t * 6.8, walkAway < 1 ? 1 : 0);
+            }
+          }
+          if (actors.p2) {
+            actors.p2.grp.position.set(mn.x + 0.7, my, mn.z + 7.8 + walkAway * 16);
+            if (t < 8.5) {
+              faceTo(actors.p2, mn.x - 0.8, mn.z + 7.2);
+              actors.p2.armL.rotation.x = t > 7.0 ? -1.1 : 0;
+            } else {
+              actors.p2.grp.rotation.y = Math.PI;
+              animWalk(actors.p2, t * 6.8 + 0.4, walkAway < 1 ? 1 : 0);
+            }
+          }
+          if (role === 'p3') {
+            var rise = sm(3.8, 10.5, t);
+            if (actors.ghost && t >= 4.0) {
+              actors.ghost.grp.visible = true;
+              actors.ghost.grp.position.set(mn.x + 0.8, my + 0.4 + rise * 9.5, mn.z + 3.0 + rise * 4);
+              actors.ghost.grp.rotation.y = Math.PI;
+              actors.ghost.armL.rotation.x = -0.35;
+              actors.ghost.armR.rotation.x = -0.35;
+            }
+            cam = [mn.x + Math.sin(t * 0.25) * 4.5, my + 4.2 + rise * 13, mn.z + 18 + rise * 11, mn.x, my + 1.6, mn.z + 12 + walkAway * 10];
           } else {
-            actors.mc.grp.rotation.y = Math.PI;
-            actors.p2.grp.rotation.y = Math.PI;
-            animWalk(actors.mc, t * 6.8, walkAway < 1 ? 1 : 0);
-            animWalk(actors.p2, t * 6.8 + 0.4, walkAway < 1 ? 1 : 0);
+            cam = [mn.x + 4.2, my + 2.4, mn.z + 12.8 + walkAway * 8, mn.x, my + 1.35, mn.z + 5.2 + walkAway * 10];
           }
-        }
-        if (role === 'p3') {
-          var rise = sm(3.8, 10.5, t);
-          if (actors.ghost && t >= 4.0) {
-            actors.ghost.grp.visible = true;
-            actors.ghost.grp.position.set(mn.x + 0.8, my + 0.4 + rise * 9.5, mn.z + 3.0 + rise * 4);
-            actors.ghost.grp.rotation.y = Math.PI;
-            actors.ghost.armL.rotation.x = -0.35;
-            actors.ghost.armR.rotation.x = -0.35;
-          }
-          cam = [mn.x + Math.sin(t * 0.25) * 4.5, my + 4.2 + rise * 13, mn.z + 18 + rise * 11, mn.x, my + 1.6, mn.z + 12 + walkAway * 10];
+          if (W.cineLight) W.cineLight.position.set(mn.x + 2, my + 5, mn.z + 11);
         } else {
-          cam = [mn.x + 4.2, my + 2.4, mn.z + 12.8 + walkAway * 8, mn.x, my + 1.35, mn.z + 5.2 + walkAway * 10];
+          // Adegan Kuburan Kakek di dekat rumah tua sebelum MC menua
+          var gx = hs.x + 6.5, gz = hs.z + 3.5, gy = W.height(gx, gz);
+          if (props.grave) props.grave.visible = true;
+          if (actors.mc) {
+            actors.mc.grp.position.set(gx - 0.5, gy, gz + 1.85);
+            faceTo(actors.mc, gx, gz - 0.2);
+            actors.mc.headGrp.rotation.x = 0.28 + Math.sin(t * 1.3) * 0.04;
+            actors.mc.bodyGrp.position.y = Math.sin(t * 1.8) * 0.012;
+            actors.mc.armL.rotation.x = 0.06; actors.mc.armR.rotation.x = 0.06;
+            if (actors.mc.kneeL) actors.mc.kneeL.rotation.x = 0;
+            if (actors.mc.kneeR) actors.mc.kneeR.rotation.x = 0;
+          }
+          if (actors.p2) {
+            actors.p2.grp.position.set(gx + 0.9, gy, gz + 2.0);
+            faceTo(actors.p2, gx, gz - 0.2);
+            actors.p2.headGrp.rotation.x = 0.22;
+            actors.p2.armL.rotation.x = 0.04; actors.p2.armR.rotation.x = 0.04;
+            if (actors.p2.kneeL) actors.p2.kneeL.rotation.x = 0;
+            if (actors.p2.kneeR) actors.p2.kneeR.rotation.x = 0;
+          }
+          var slowPan = sm(16.0, 26.0, t);
+          cam = [gx + lerp(3.4, 2.2, slowPan), gy + 2.1, gz + lerp(4.6, 3.8, slowPan), gx, gy + 0.75, gz + 0.2];
+          if (W.cineLight) W.cineLight.position.set(gx + 2, gy + 4.0, gz + 3.5);
         }
-        if (W.cineLight) W.cineLight.position.set(mn.x + 2, my + 5, mn.z + 11);
       }
     }
 
