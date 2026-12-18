@@ -350,11 +350,11 @@
     return pivot;
   }
 
-  function createAvatar(id, info) {
-    var W = window.World;
-    if (!W || !W.scene || !window.THREE) return null;
-    var role = info.role && ROLES[info.role] ? info.role : 'mc';
-    var def = ROLES[role];
+  function buildAvatarModel(role, tagName, showTag) {
+    if (!window.THREE) return null;
+    var r = role && ROLES[role] ? role : 'mc';
+    var def = ROLES[r];
+    role = r;
     var g = new THREE.Group();
     var bodyGrp = new THREE.Group();
     g.add(bodyGrp);
@@ -465,13 +465,27 @@
       addMesh(bodyGrp, new THREE.BoxGeometry(0.12, 0.15, 0.09), leatherMat, 0.22, 0.92, -0.05);
     }
 
-    var tagName = role === 'p3' ? ('Kakek (' + info.name + ')') : info.name;
-    var lbl = makeLabel(tagName, def.badge);
-    g.add(lbl);
+    if (showTag !== false && tagName) {
+      var lbl = makeLabel(tagName, def.badge);
+      g.add(lbl);
+    }
 
-    W.scene.add(g);
-    avatars[id] = {
+    return {
       grp: g, bodyGrp: bodyGrp, armL: armL, armR: armR, legL: legL, legR: legR, headGrp: headGrp,
+      role: role
+    };
+  }
+
+  function createAvatar(id, info) {
+    var W = window.World;
+    if (!W || !W.scene || !window.THREE) return null;
+    var role = info.role && ROLES[info.role] ? info.role : 'mc';
+    var tagName = role === 'p3' ? ('Kakek (' + info.name + ')') : info.name;
+    var m = buildAvatarModel(role, tagName, true);
+    if (!m) return null;
+    W.scene.add(m.grp);
+    avatars[id] = {
+      grp: m.grp, bodyGrp: m.bodyGrp, armL: m.armL, armR: m.armR, legL: m.legL, legR: m.legR, headGrp: m.headGrp,
       tx: 0, ty: 0, tz: 0, tyaw: 0, stance: 0, role: role, phase: 0
     };
     return avatars[id];
@@ -606,6 +620,7 @@
     hasRole: hasRole,
     getName: getName,
     rolePos: rolePos,
+    buildAvatarModel: buildAvatarModel,
     myName: function () { return myName; },
     active: function () { return inGame && !!peer && !peer.destroyed; },
     role: function () { return myRole; },
