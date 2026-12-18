@@ -1,4 +1,5 @@
-// Cerita & Cutscene Mabar (Tahap 3):
+// Cerita & Cutscene Mabar (Tahap 3 + Ultra Avatar):
+// - Semua karakter di cutscene server menggunakan Net.buildAvatarModel (identik 100% dengan avatar pemain!)
 // - Cutscene pembuka khusus Si Terdampar (p2) & Kakek (p3)
 // - Ending 1 & Ending 2 versi mabar (termasuk POV arwah Kakek di atas mulut gua)
 // - Helper misi Palu untuk Si Terdampar (1 seng -> palu)
@@ -6,6 +7,114 @@
   var $ = function (id) { return document.getElementById(id); };
   var active = null; // { kind: 'intro'|'end', role, endKind, t, dur, subs, onDone }
   var hasHammer = false;
+  var actors = {};   // name -> { grp, bodyGrp, armL, armR, legL, legR, headGrp }
+  var props = {};    // name -> THREE.Object3D
+  var sceneObjs = [];
+
+  function sm(a, b, x) { var u = Math.min(1, Math.max(0, (x - a) / (b - a))); return u * u * (3 - 2 * u); }
+  function lerp(a, b, u) { return a + (b - a) * u; }
+
+  function addObj(o) {
+    if (!o || !window.World || !World.scene) return o;
+    World.scene.add(o);
+    sceneObjs.push(o);
+    return o;
+  }
+
+  function spawnAvatar(key, role, showTag, ghost) {
+    if (!window.Net || !Net.buildAvatarModel) return null;
+    var name = Net.getName ? (Net.getName(role) || '') : '';
+    var tag = showTag ? (role === 'p3' ? ('Kakek' + (name ? ' (' + name + ')' : '')) : name) : '';
+    var av = Net.buildAvatarModel(role, tag, !!showTag);
+    if (!av) return null;
+    if (ghost) {
+      av.grp.traverse(function (ch) {
+        if (ch.isMesh && ch.material) {
+          ch.material = ch.material.clone();
+          ch.material.transparent = true;
+          ch.material.opacity = ghost;
+          ch.material.depthWrite = false;
+        }
+      });
+    }
+    addObj(av.grp);
+    actors[key] = av;
+    return av;
+  }
+
+  function makePortal(x, y, z) {
+    var g = new THREE.Group();
+    g.position.set(x, y, z);
+    var ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.11, 10, 32), new THREE.MeshBasicMaterial({ color: 0xe38aff }));
+    ring.scale.set(0.72, 1.35, 1);
+    var core = new THREE.Mesh(new THREE.CircleGeometry(1.1, 28), new THREE.MeshBasicMaterial({ color: 0x9b2cff, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+    core.scale.set(0.72, 1.35, 1);
+    var glow = new THREE.Mesh(new THREE.CircleGeometry(0.75, 24), new THREE.MeshBasicMaterial({ color: 0xf4c7ff, transparent: true, opacity: 0.7, side: THREE.DoubleSide }));
+    glow.scale.set(0.72, 1.35, 1); glow.position.z = 0.02;
+    g.add(ring, core, glow);
+    g.scale.set(0.01, 0.01, 0.01);
+    addObj(g);
+    var pl = new THREE.PointLight(0xc952ff, 0, 18, 2);
+    pl.position.set(x, y, z + 0.6);
+    addObj(pl);
+    props.portalLight = pl;
+    return g;
+  }
+
+  function makeRocks(x, y, z) {
+    var list = [];
+    for (var i = 0; i < 10; i++) {
+      var r = new THREE.Mesh(
+        new THREE.BoxGeometry(1.0 + (i % 3) * 0.4, 0.85 + (i % 2) * 0.35, 1.0),
+        new THREE.MeshStandardMaterial({ color: i % 2 ? 0x5c432c : 0x55524a, roughness: 0.9 })
+      );
+      r.position.set(x + ((i % 4) - 1.5) * 1.25, y + 7 + (i % 3) * 1.4, z + (i % 3) * 1.2);
+      r.visible = false;
+      addObj(r);
+      list.push(r);
+    }
+    return list;
+  }
+
+  function faceTo(av, tx, tz) {
+    var gx = av.grp.position.x, gz = av.grp.position.z;
+    // Depan avatar Net.buildAvatarModel mengarah ke -Z
+    av.grp.rotation.y = Math.atan2(gx - tx, gz - tz);
+  }
+
+  function animWalk(av, phase, amt) {
+    var sw = Math.sin(phase) * 0.58 * amt;
+    av.legL.rotation.x = sw;
+    av.legR.rotation.x = -sw;
+    av.armL.rotation.x = -sw * 0.82;
+    av.armR.rotation.x = sw * 0.82;
+    av.bodyGrp.position.y = Math.abs(Math.sin(phase)) * 0.035 * amt;
+  }
+
+  function animWave(av, t, side) {
+    av.legL.rotation.x = 0; av.legR.rotation.x = 0;
+    av.bodyGrp.position.y = Math.sin(t * 2.4) * 0.015;
+    if (side === 'L') {
+      av.armL.rotation.x = -2.45;
+      av.armL.rotation.z = 0.25 + Math.sin(t * 6) * 0.22;
+      av.armR.rotation.x = 0.05;
+    } else {
+      av.armR.rotation.x = -2.45;
+      av.armR.rotation.z = -0.25 - Math.sin(t * 6) * 0.22;
+      av.armL.rotation.x = 0.05;
+    }
+  }
+
+  function cleanup() {
+    for (var i = 0; i < sceneObjs.length; i++) {
+      var o = sceneObjs[i];
+      if (o && o.parent) o.parent.remove(o);
+    }
+    sceneObjs = [];
+    actors = {};
+    props = {};
+    if (window.World && World.cineLight) World.cineLight.intensity = 0;
+  }
 
   function showSubs(list, t) {
     var st = '', so = 0;
@@ -73,11 +182,69 @@
     return [
       { a: 0.4, b: 3.6, s: mc + ': "Tidak! Aku tidak akan meninggalkanmu!"' },
       { a: 4.0, b: 7.8, s: 'Kami berlari keluar menuju mulut gua—BUMM! Tanah longsor menimpa Kakek!' },
-      { a: 8.2, b: 12.2, s: mc + ' menangis sejadi-jadinya. ' + p2 + ' menepuk bahunya: "Yang sabar yaa... 😔"' },
+      { a: 8.2, b: 12.2, s: mc + ' menangis sejadi-jadinya. ' + p2 + ' menepuk bahunya: "Yang sabar yaa... \uD83D\uDE14"' },
       { a: 12.6, b: 16.6, s: 'Kami pulang membangun perahu bersama. Saatnya ' + p2 + ' berlayar pergi.' },
       { a: 17.0, b: 21.0, s: 'Beberapa hari kemudian, saat memancing, ' + mc + ' melihat dirinya menua seperti Kakek.' },
       { a: 21.4, b: 25.0, s: 'Seorang anak penambang masuk ke rumah. "Akhirnya kau datang juga, Nak..."' }
     ];
+  }
+
+  function setupSceneActors(kind, role, endKind) {
+    cleanup();
+    var W = window.World, C = window.Chunks;
+    if (!W || !C) return;
+    var hs = C.at.house, dk = C.at.dock, bs = C.spawn(), mn = C.mine;
+    if (W.cineLight) W.cineLight.intensity = 1.25;
+
+    if (kind === 'intro' && role === 'p2') {
+      var by = W.height(bs[0], bs[1]);
+      props.portal = makePortal(bs[0], by + 1.9, bs[1] - 1.2);
+      var mc = spawnAvatar('mc', 'mc', true, 0);
+      if (mc) {
+        mc.grp.position.set(bs[0], by, bs[1] - 1.0);
+        mc.grp.visible = false;
+      }
+    } else if (kind === 'intro' && role === 'p3') {
+      var dz = dk.z + dk.len - 2;
+      var dy = W.height(dk.x, dk.z);
+      var p3 = spawnAvatar('p3', 'p3', false, 0);
+      if (p3) {
+        p3.grp.position.set(dk.x, dy + 0.1, dz - 0.6);
+        p3.grp.rotation.y = Math.PI; // menghadap laut (+Z)
+      }
+      var refl = spawnAvatar('refl', 'p3', false, 0.45);
+      if (refl) {
+        refl.grp.position.set(dk.x, -0.2, dz + 1.5);
+        refl.grp.rotation.set(-Math.PI / 2, Math.PI, 0);
+      }
+    } else if (kind === 'end' && endKind === 1 && role !== 'mc') {
+      var ey = W.height(dk.x, dk.z) + 0.1;
+      var aP2 = spawnAvatar('p2', 'p2', true, 0);
+      var aP3 = spawnAvatar('p3', 'p3', true, 0);
+      var aMc = spawnAvatar('mc', 'mc', true, 0);
+      if (aP2) { aP2.grp.position.set(dk.x - 1.0, ey, dk.z + 18); aP2.grp.rotation.y = 0; }
+      if (aP3) { aP3.grp.position.set(dk.x + 1.0, ey, dk.z + 18); aP3.grp.rotation.y = 0; }
+      if (aMc) { aMc.grp.position.set(dk.x, ey, dk.z + 15); aMc.grp.visible = false; }
+    } else if (kind === 'end' && endKind === 2) {
+      var my = W.height(mn.x, mn.z);
+      props.rocks = makeRocks(mn.x, my, mn.z + 2.5);
+      var kakek = spawnAvatar('p3', 'p3', role !== 'p3', 0);
+      if (kakek) {
+        kakek.grp.position.set(mn.x + 0.8, my, mn.z + 3.0);
+        kakek.grp.rotation.y = Math.PI;
+      }
+      var mc2 = spawnAvatar('mc', 'mc', true, 0);
+      var p22 = spawnAvatar('p2', 'p2', true, 0);
+      if (mc2) { mc2.grp.position.set(mn.x - 0.8, my, mn.z + 7.2); mc2.grp.rotation.y = Math.PI; }
+      if (p22) { p22.grp.position.set(mn.x + 0.7, my, mn.z + 7.8); p22.grp.rotation.y = Math.PI; }
+      if (role === 'p3') {
+        var ghost = spawnAvatar('ghost', 'p3', false, 0.55);
+        if (ghost) {
+          ghost.grp.position.set(mn.x + 0.8, my + 0.2, mn.z + 3.0);
+          ghost.grp.visible = false;
+        }
+      }
+    }
   }
 
   function startCutscene(kind, role, endKind, onDone) {
@@ -89,6 +256,7 @@
       if (endKind === 1) { subs = end1Subs(role); dur = role === 'mc' ? 14.5 : 18.0; }
       else { subs = end2Subs(role); dur = role === 'p3' ? 19.0 : 25.6; }
     }
+    setupSceneActors(kind, role, endKind || 1);
     active = { kind: kind, role: role, endKind: endKind || 1, t: 0, dur: dur, subs: subs, onDone: onDone };
     $('intro').classList.add('on');
     $('introBlack').style.opacity = kind === 'intro' ? 1 : 0;
@@ -102,6 +270,7 @@
     if (!active) return;
     var cb = active.onDone;
     active = null;
+    cleanup();
     $('intro').classList.remove('on');
     $('introBlack').style.opacity = 0;
     $('introFlash').style.opacity = 0;
@@ -144,20 +313,96 @@
       var hs = C.at.house, dk = C.at.dock, bs = C.spawn(), mn = C.mine;
       if (active.kind === 'intro' && role === 'p2') {
         var by = W.height(bs[0], bs[1]);
+        // Portal ungu muncul & MC Ultra Avatar keluar berjalan menuju pantai
+        if (props.portal) {
+          var ps = t > 11.4 ? Math.min(1, (t - 11.4) / 0.9) * (1 + Math.sin(t * 6) * 0.05) : 0.01;
+          var closeP = t > 16.5 ? Math.max(0.01, 1 - (t - 16.5) / 1.6) : 1;
+          props.portal.scale.set(ps * closeP, ps * closeP, ps * closeP);
+          if (props.portalLight) props.portalLight.intensity = 2.6 * ps * closeP;
+        }
+        if (actors.mc && t > 12.1) {
+          actors.mc.grp.visible = true;
+          var wu = sm(12.1, 16.2, t);
+          var mx = lerp(bs[0], bs[0] + 1.4, wu);
+          var mz = lerp(bs[1] - 1.0, bs[1] + 0.9, wu);
+          actors.mc.grp.position.set(mx, W.height(mx, mz), mz);
+          faceTo(actors.mc, bs[0] + 4, bs[1] + 0.5);
+          animWalk(actors.mc, t * 7.2, wu < 1 ? 1 : 0);
+        }
         // Kamera bangun di pantai lalu menoleh ke kanan ~4m melihat MC keluar portal
-        var pan = Math.min(1, Math.max(0, (t - 10.5) / 3.0));
-        cam = [bs[0] + 4, by + 1.2 + pan * 0.4, bs[1] + 0.5, bs[0] + 4 * (1 - pan), by + 1.3, bs[1] - 4 + pan * 3];
+        var pan = sm(10.5, 13.5, t);
+        cam = [bs[0] + 4, by + 1.2 + pan * 0.45, bs[1] + 0.8, lerp(bs[0] + 4, bs[0] + 0.3, pan), by + 1.35, lerp(bs[1] - 4, bs[1] - 0.3, pan)];
+        if (W.cineLight) W.cineLight.position.set(bs[0] + 1.5, by + 3.2, bs[1] + 1.8);
       } else if (active.kind === 'intro' && role === 'p3') {
+        var dz = dk.z + dk.len - 2;
         var dy = W.height(dk.x, dk.z);
-        cam = [dk.x + 2, dy + 2.2, dk.z + 8, dk.x, dy + 0.5, dk.z + 18];
-      } else if (active.kind === 'end' && active.endKind === 2 && role === 'p3') {
-        // POV arwah Kakek: kamera orang ketiga melayang tinggi di atas mulut gua
-        var my = W.height(mn.x, mn.z);
-        var rise = Math.min(1, Math.max(0, (t - 3.5) / 6.0));
-        cam = [mn.x + Math.sin(t * 0.25) * 5, my + 4 + rise * 14, mn.z + 18 + rise * 12, mn.x, my + 1.5, mn.z + 36];
+        if (actors.p3) {
+          actors.p3.headGrp.rotation.x = 0.32 + Math.sin(t * 1.1) * 0.05;
+          actors.p3.bodyGrp.position.y = Math.sin(t * 2.0) * 0.015;
+        }
+        if (actors.refl) {
+          actors.refl.grp.position.y = -0.22 + Math.sin(t * 2.5) * 0.03;
+        }
+        cam = [dk.x + 2.8, dy + 2.4, dz - 2.6, dk.x, dy + 0.85, dz + 1.8];
+        if (W.cineLight) W.cineLight.position.set(dk.x + 2, dy + 3.8, dz - 1);
       } else if (active.kind === 'end' && active.endKind === 1 && role !== 'mc') {
-        var hy = W.height(hs.x, hs.z);
-        cam = [dk.x + 6, hy + 2.4, dk.z + 12, dk.x, hy + 0.8, dk.z + 24];
+        var hy = W.height(dk.x, dk.z) + 0.1;
+        if (actors.p2) {
+          var sail = sm(12.2, 17.5, t);
+          actors.p2.grp.position.set(dk.x - 1.0, hy, dk.z + 18 + sail * 10);
+          actors.p2.grp.rotation.y = Math.PI;
+          if (sail > 0.05) animWave(actors.p2, t, 'R');
+          else animWalk(actors.p2, t * 5.5, sm(4.5, 9.0, t) < 1 ? 0.6 : 0);
+        }
+        if (actors.p3) {
+          actors.p3.grp.position.set(dk.x + 1.0, hy, dk.z + 18);
+          actors.p3.grp.rotation.y = Math.PI;
+          animWave(actors.p3, t, 'L');
+        }
+        cam = [dk.x + 4.8, hy + 2.5, dk.z + 25.5, dk.x, hy + 1.3, dk.z + 18.5];
+        if (W.cineLight) W.cineLight.position.set(dk.x + 3, hy + 4.2, dk.z + 24);
+      } else if (active.kind === 'end' && active.endKind === 2) {
+        var my = W.height(mn.x, mn.z);
+        var lu = sm(3.8, 5.6, t);
+        if (props.rocks) {
+          props.rocks.forEach(function (r, idx) {
+            r.visible = t >= 3.6;
+            r.position.y = lerp(my + 7 + (idx % 3) * 1.4, my + 0.45 + Math.floor(idx / 4) * 0.72, lu);
+          });
+        }
+        if (actors.p3) {
+          actors.p3.grp.position.set(mn.x + 0.8, my - lu * 0.85, mn.z + 3.0);
+        }
+        var walkAway = sm(8.5, 16.5, t);
+        if (actors.mc && actors.p2) {
+          actors.mc.grp.position.set(mn.x - 0.8, my, mn.z + 7.2 + walkAway * 16);
+          actors.p2.grp.position.set(mn.x + 0.7, my, mn.z + 7.8 + walkAway * 16);
+          if (t < 8.5) {
+            faceTo(actors.mc, mn.x + 0.8, mn.z + 3.0);
+            faceTo(actors.p2, mn.x - 0.8, mn.z + 7.2);
+            actors.mc.bodyGrp.position.y = t > 7.0 ? -0.25 : 0;
+            actors.p2.armL.rotation.x = t > 7.0 ? -1.1 : 0;
+          } else {
+            actors.mc.grp.rotation.y = Math.PI;
+            actors.p2.grp.rotation.y = Math.PI;
+            animWalk(actors.mc, t * 6.8, walkAway < 1 ? 1 : 0);
+            animWalk(actors.p2, t * 6.8 + 0.4, walkAway < 1 ? 1 : 0);
+          }
+        }
+        if (role === 'p3') {
+          var rise = sm(3.8, 10.5, t);
+          if (actors.ghost && t >= 4.0) {
+            actors.ghost.grp.visible = true;
+            actors.ghost.grp.position.set(mn.x + 0.8, my + 0.4 + rise * 9.5, mn.z + 3.0 + rise * 4);
+            actors.ghost.grp.rotation.y = Math.PI;
+            actors.ghost.armL.rotation.x = -0.35;
+            actors.ghost.armR.rotation.x = -0.35;
+          }
+          cam = [mn.x + Math.sin(t * 0.25) * 4.5, my + 4.2 + rise * 13, mn.z + 18 + rise * 11, mn.x, my + 1.6, mn.z + 12 + walkAway * 10];
+        } else {
+          cam = [mn.x + 4.2, my + 2.4, mn.z + 12.8 + walkAway * 8, mn.x, my + 1.35, mn.z + 5.2 + walkAway * 10];
+        }
+        if (W.cineLight) W.cineLight.position.set(mn.x + 2, my + 5, mn.z + 11);
       }
     }
 
@@ -171,6 +416,7 @@
   function reset() {
     hasHammer = false;
     active = null;
+    cleanup();
   }
 
   window.MpStory = {
