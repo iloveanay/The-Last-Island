@@ -487,7 +487,7 @@
     if (hasPick && !hadPick) { hadPick = true; tool = 'pick'; updTool(); }
 
     cd -= dt; hitCd -= dt; kick = Math.max(0, kick - dt * 0.5);
-    // satu tombol Action terpadu: bicara, menempa beliung, batu, tebang kayu, atau pukul zombie
+    // satu tombol Action terpadu: bicara, menempa beliung/palu, batu, tebang kayu, atau pukul zombie
     var tg = p.swim ? null : Chunks.target(p.x, p.z, p.yaw),
         rk = p.swim ? null : Rocks.target(p.x, p.y - camDrop, p.z, p.yaw, p.pitch),
         fg = (!p.swim && window.Forge) ? Forge.target(p.x, p.z, p.yaw) : null,
@@ -496,10 +496,8 @@
         p3t = (window.Net && Net.active() && Net.role() !== 'p3' && Net.hasRole('p3')) ? Net.rolePos('p3') : null,
         nearP3 = !!(p3t && Math.hypot(p3t.x - p.x, p3t.z - p.z) < 4.5),
         canFishNow = !!(window.Fishing && Fishing.canFish(p)),
-        canHammer = !!(window.Net && Net.active() && Net.role() === 'p2' && window.MpStory && !MpStory.hasHammer() && inv.iron >= 1),
-        act = (NPC.canTalk() || nearP3) ? 'talk' : (canHammer ? 'hammer' : (canFishNow ? 'fish' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit')))))));
+        act = (NPC.canTalk() || nearP3) ? 'talk' : (canFishNow ? 'fish' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit'))))));
     var al = act === 'talk' ? '\uD83D\uDCAC|Bicara'
-      : act === 'hammer' ? '\uD83D\uDD28|Buat Palu'
       : act === 'fish' ? '\uD83C\uDFA3|Memancing'
       : act === 'door' ? '\uD83D\uDEAA|Buka Pintu'
       : act === 'loot' ? (lt.icon + '|' + lt.lbl)
@@ -523,11 +521,6 @@
     if (act === 'talk' && actPress) {
       if (nearP3 && window.Net && Net.active()) startMpTalk();
       else NPC.talk();
-    }
-    else if (act === 'hammer' && actPress && window.MpStory) {
-      inv.iron = Math.max(0, inv.iron - 1); updInv(); MpStory.giveHammer();
-      note('Palu selesai dibuat! Siap membantu memperbaiki perahu.');
-      if (window.Net) Net.sendEvent({ t: 'hammer', name: Net.myName() });
     }
     else if (act === 'fish' && actPress && window.Fishing) Fishing.open();
     else if (act === 'door' && actPress) NPC.openDoor();
@@ -622,7 +615,7 @@
     hadAxe = NPC.hasAxe(); hadPick = NPC.hasPick();
     tool = (sv && sv.tool) ? sv.tool : (hadPick ? 'pick' : hadAxe ? 'axe' : 'hand');
     updTool();
-    if (window.Forge) Forge.syncPick(NPC.hasPick());
+    if (window.Forge) { if (isMulti && Net.role() === 'p2') Forge.reset(); else Forge.syncPick(NPC.hasPick()); }
     Rocks.show(true); Rocks.setup(sv ? sv.rocks : null, !!(sv && sv.rocks === undefined && sv.npc && sv.npc.stage >= 6));
     Story.showAltar(NPC.stage() < 9);
     climax = null; ending = null; $('choiceOverlay').hidden = true; $('endingScreen').hidden = true;
