@@ -86,22 +86,33 @@
     var sw = Math.sin(phase) * 0.58 * amt;
     av.legL.rotation.x = sw;
     av.legR.rotation.x = -sw;
+    if (av.kneeL) av.kneeL.rotation.x = Math.max(0, Math.sin(phase - 0.6)) * 0.68 * amt;
+    if (av.kneeR) av.kneeR.rotation.x = Math.max(0, Math.sin(phase + Math.PI - 0.6)) * 0.68 * amt;
     av.armL.rotation.x = -sw * 0.82;
     av.armR.rotation.x = sw * 0.82;
+    if (av.elbowL) av.elbowL.rotation.x = -0.18 - Math.max(0, Math.sin(phase)) * 0.4 * amt;
+    if (av.elbowR) av.elbowR.rotation.x = -0.18 - Math.max(0, Math.sin(phase + Math.PI)) * 0.4 * amt;
     av.bodyGrp.position.y = Math.abs(Math.sin(phase)) * 0.035 * amt;
+    if (av.torsoGrp) av.torsoGrp.rotation.x = -0.05 * amt;
   }
 
   function animWave(av, t, side) {
     av.legL.rotation.x = 0; av.legR.rotation.x = 0;
-    av.bodyGrp.position.y = Math.sin(t * 2.4) * 0.015;
+    if (av.kneeL) av.kneeL.rotation.x = 0;
+    if (av.kneeR) av.kneeR.rotation.x = 0;
+    if (av.torsoGrp) av.torsoGrp.position.y = 0.88 + Math.sin(t * 2.4) * 0.015;
     if (side === 'L') {
-      av.armL.rotation.x = -2.45;
-      av.armL.rotation.z = 0.25 + Math.sin(t * 6) * 0.22;
+      av.armL.rotation.x = -2.15;
+      av.armL.rotation.z = 0.25 + Math.sin(t * 6) * 0.2;
+      if (av.elbowL) av.elbowL.rotation.x = -0.65 + Math.sin(t * 6) * 0.25;
       av.armR.rotation.x = 0.05;
+      if (av.elbowR) av.elbowR.rotation.x = -0.18;
     } else {
-      av.armR.rotation.x = -2.45;
-      av.armR.rotation.z = -0.25 - Math.sin(t * 6) * 0.22;
+      av.armR.rotation.x = -2.15;
+      av.armR.rotation.z = -0.25 - Math.sin(t * 6) * 0.2;
+      if (av.elbowR) av.elbowR.rotation.x = -0.65 + Math.sin(t * 6) * 0.25;
       av.armL.rotation.x = 0.05;
+      if (av.elbowL) av.elbowL.rotation.x = -0.18;
     }
   }
 
@@ -217,14 +228,20 @@
         refl.grp.position.set(dk.x, -0.2, dz + 1.5);
         refl.grp.rotation.set(-Math.PI / 2, Math.PI, 0);
       }
+    } else if (kind === 'end' && endKind === 1 && role === 'mc') {
+      var b = window.Places && Places.battery ? Places.battery() : { x: mn.x, y: W.height(mn.x, mn.z) + 1.4, z: mn.z };
+      var fy = b.y - 1.4;
+      props.portal = makePortal(b.x, fy + 2.0, b.z - 2.3);
+      props.portal.scale.set(1, 1, 1);
+      if (props.portalLight) props.portalLight.intensity = 2.6;
+      var mcEnd = spawnAvatar('mc', 'mc', false, 0);
+      if (mcEnd) { mcEnd.grp.position.set(b.x, fy, b.z + 2.0); mcEnd.grp.rotation.y = 0; }
     } else if (kind === 'end' && endKind === 1 && role !== 'mc') {
       var ey = W.height(dk.x, dk.z) + 0.1;
       var aP2 = spawnAvatar('p2', 'p2', true, 0);
       var aP3 = spawnAvatar('p3', 'p3', true, 0);
-      var aMc = spawnAvatar('mc', 'mc', true, 0);
       if (aP2) { aP2.grp.position.set(dk.x - 1.0, ey, dk.z + 18); aP2.grp.rotation.y = 0; }
       if (aP3) { aP3.grp.position.set(dk.x + 1.0, ey, dk.z + 18); aP3.grp.rotation.y = 0; }
-      if (aMc) { aMc.grp.position.set(dk.x, ey, dk.z + 15); aMc.grp.visible = false; }
     } else if (kind === 'end' && endKind === 2) {
       var my = W.height(mn.x, mn.z);
       props.rocks = makeRocks(mn.x, my, mn.z + 2.5);
@@ -345,6 +362,18 @@
         }
         cam = [dk.x + 2.8, dy + 2.4, dz - 2.6, dk.x, dy + 0.85, dz + 1.8];
         if (W.cineLight) W.cineLight.position.set(dk.x + 2, dy + 3.8, dz - 1);
+      } else if (active.kind === 'end' && active.endKind === 1 && role === 'mc') {
+        var b = window.Places && Places.battery ? Places.battery() : { x: mn.x, y: W.height(mn.x, mn.z) + 1.4, z: mn.z };
+        var fy = b.y - 1.4;
+        var u = sm(0.8, 9.5, t);
+        if (actors.mc) {
+          actors.mc.grp.position.set(b.x, fy, lerp(b.z + 2.4, b.z - 2.0, u));
+          actors.mc.grp.rotation.y = 0;
+          animWalk(actors.mc, t * 5.2, u < 0.95 ? 0.9 : 0);
+        }
+        if (props.portalLight) props.portalLight.intensity = 2.6 + u * 3.5;
+        cam = [b.x + 2.2, fy + 1.85, b.z + 4.4 - u * 1.4, b.x, fy + 1.5, b.z - 2.0];
+        if (W.cineLight) W.cineLight.position.set(b.x + 1.5, fy + 3.0, b.z + 2.5);
       } else if (active.kind === 'end' && active.endKind === 1 && role !== 'mc') {
         var hy = W.height(dk.x, dk.z) + 0.1;
         if (actors.p2) {
