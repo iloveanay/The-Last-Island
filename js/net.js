@@ -26,7 +26,7 @@
   var hostConn = null;  // Client: DataConnection ke Host
   var players = {};     // peerId -> { id, name, role, isHost }
   var avatars = {};     // peerId -> { grp, bodyGrp, armL, armR, legL, legR, headGrp, tx, ty, tz, tyaw, stance, role, phase }
-  var inGame = false, syncT = 0, uiCb = null, startCb = null;
+  var inGame = false, syncT = 0, uiCb = null, startCb = null, evCb = null;
 
   function genCode() {
     var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
@@ -96,6 +96,9 @@
           broadcast({ t: 'state', id: fromId, st: msg.st });
           updateRemoteState(fromId, msg.st);
         }
+      } else if (msg.t === 'ev') {
+        broadcast({ t: 'ev', from: fromId, ev: msg.ev });
+        if (evCb) evCb(msg.ev, fromId);
       }
     } else {
       if (msg.t === 'full') {
@@ -112,6 +115,8 @@
         if (startCb) startCb();
       } else if (msg.t === 'state') {
         if (msg.id && msg.id !== myId) updateRemoteState(msg.id, msg.st);
+      } else if (msg.t === 'ev') {
+        if (msg.from !== myId && evCb) evCb(msg.ev, msg.from);
       }
     }
   }
@@ -518,6 +523,34 @@
     return [bs[0], bs[1], Math.PI];
   }
 
+  function sendEvent(ev) {
+    if (!inGame || !peer || peer.destroyed) return;
+    if (isHost) {
+      broadcast({ t: 'ev', from: myId, ev: ev });
+      if (evCb) evCb(ev, myId);
+    } else {
+      sendToHost({ t: 'ev', ev: ev });
+      if (evCb) evCb(ev, myId);
+    }
+  }
+  function hasRole(r) {
+    var ids = Object.keys(players);
+    for (var i = 0; i < ids.length; i++) if (players[ids[i]].role === r) return true;
+    return false;
+  }
+  function getName(r) {
+    var ids = Object.keys(players);
+    for (var i = 0; i < ids.length; i++) if (players[ids[i]].role === r) return players[ids[i]].name;
+    return '';
+  }
+  function rolePos(r) {
+    var ids = Object.keys(avatars);
+    for (var i = 0; i < ids.length; i++) {
+      var a = avatars[ids[i]];
+      if (a.role === r) return { x: a.grp.position.x, y: a.grp.position.y, z: a.grp.position.z, id: ids[i] };
+    }
+    return null;
+  }
   function leave() {
     inGame = false;
     clearAvatars();
@@ -540,6 +573,12 @@
     spawnForRole: spawnForRole,
     onUI: function (fn) { uiCb = fn; },
     onStart: function (fn) { startCb = fn; },
+    onEvent: function (fn) { evCb = fn; },
+    sendEvent: sendEvent,
+    hasRole: hasRole,
+    getName: getName,
+    rolePos: rolePos,
+    myName: function () { return myName; },
     active: function () { return inGame && !!peer && !peer.destroyed; },
     role: function () { return myRole; },
     code: function () { return roomCode; },
