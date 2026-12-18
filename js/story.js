@@ -10,7 +10,32 @@
   }
   function grp(parent, x, y, z) { var g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; }
 
+  function buildUltraAdapter(role) {
+    var av = window.Net.buildAvatarModel(role, '', false);
+    if (!av) return null;
+    var root = new THREE.Group();
+    av.grp.rotation.y = Math.PI; // balik supaya menghadap +Z seperti buildMiner asli
+    root.add(av.grp);
+    var hA = new THREE.Group(); hA.position.set(0, -0.59, -0.01); av.armR.add(hA);
+    var hB = new THREE.Group(); hB.position.set(0, -0.59, -0.01); av.armL.add(hB);
+    return {
+      root: root,
+      hips: av.bodyGrp,
+      torso: new THREE.Group(),
+      head: av.headGrp,
+      sA: av.armR, eA: new THREE.Group(), hA: hA,
+      sB: av.armL, eB: new THREE.Group(), hB: hB,
+      lA: av.legR, kA: new THREE.Group(),
+      lB: av.legL, kB: new THREE.Group(),
+      shotgun: new THREE.Group()
+    };
+  }
+
   function buildMiner(oldHair) {
+    if (window.Net && Net.active && Net.active() && Net.buildAvatarModel) {
+      var u = buildUltraAdapter(oldHair ? 'p3' : 'mc');
+      if (u) { u.root.rotation.y = Math.PI; return u; }
+    }
     var m = { root: new THREE.Group() }, skin = oldHair ? 0xd2a98a : 0xd9b08c, pant = 0x3f4a5a;
     m.hips = grp(m.root, 0, 0.92, 0);
     part(m.hips, 0.34, 0.16, 0.2, 0, 0, 0, pant);
@@ -210,7 +235,11 @@
     clx = b.x; cly = b.y - 1.4; clz = b.z;
     portalOpened = false;
     cM = buildMiner(false); W.scene.add(cM.root);
-    cK = window.NPC.buildKakek(); cK.shotgun.visible = true; W.scene.add(cK.root);
+    if (window.Net && Net.active && Net.active() && Net.buildAvatarModel) {
+      cK = buildUltraAdapter('p3');
+    }
+    if (!cK) cK = window.NPC.buildKakek();
+    cK.shotgun.visible = true; W.scene.add(cK.root);
     cB = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.3, 0.14), new THREE.MeshBasicMaterial({ color: 0x62f5ff }));
     cB.position.set(clx, cly + 1.16, clz); W.scene.add(cB);
     cR = new THREE.Group();
