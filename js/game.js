@@ -568,6 +568,7 @@
     if (climax && climax.cam) { var cc = climax.cam; cam.position.set(cc[0], cc[1], cc[2]); cam.lookAt(cc[3], cc[4], cc[5]); }
     if (ending && ending.cam) { var ec = ending.cam; cam.position.set(ec[0], ec[1], ec[2]); cam.lookAt(ec[3], ec[4], ec[5]); }
     if (window.MpStory && MpStory.busy()) { var mc = MpStory.update(dt); if (mc) { cam.position.set(mc[0], mc[1], mc[2]); cam.lookAt(mc[3], mc[4], mc[5]); } }
+    if (window.Forge && Forge.busy && Forge.busy() && Forge.cam) { var fc = Forge.cam(dt); if (fc) { cam.position.set(fc[0], fc[1], fc[2]); cam.lookAt(fc[3], fc[4], fc[5]); } }
 
     var uw = p.y < W.waveY(p.x, p.z, t) - 0.05;
     W.setUnderwater(uw);
@@ -709,7 +710,7 @@
       pickVM.children.forEach(function (m) { m.material.depthTest = false; m.renderOrder = 999; });
       W.camera.add(pickVM);
     }
-    var base = !intro && !cine && !dead && !climax && !ending;
+    var base = !intro && !cine && !dead && !climax && !ending && !(window.Forge && Forge.busy && Forge.busy());
     axeVM.visible = base && tool === 'axe' && NPC.hasAxe();
     pickVM.visible = base && tool === 'pick' && NPC.hasPick();
     axeS = Math.max(0, axeS - dt * 3.2);
