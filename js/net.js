@@ -94,10 +94,19 @@
           if (conns[fromId]) conns[fromId].send({ t: 'full' });
           return;
         }
-        players[fromId] = { id: fromId, name: String(msg.name || 'Teman').slice(0, 14), role: '', isHost: false };
+        var prevRole = players[fromId] ? (players[fromId].role || '') : '';
+        var wantRole = msg.role && ROLES[msg.role] && !roleTaken(msg.role, fromId) ? msg.role : '';
+        players[fromId] = {
+          id: fromId,
+          name: String(msg.name || 'Teman').slice(0, 14),
+          role: prevRole || wantRole || '',
+          isHost: false
+        };
         pushLobby();
       } else if (msg.t === 'pickRole') {
-        if (!players[fromId]) return;
+        if (!players[fromId]) {
+          players[fromId] = { id: fromId, name: String(msg.name || 'Teman').slice(0, 14), role: '', isHost: false };
+        }
         var r = msg.role;
         if (r && ROLES[r] && !roleTaken(r, fromId)) {
           players[fromId].role = r;
@@ -119,7 +128,14 @@
         leave();
       } else if (msg.t === 'lobby') {
         players = msg.players || {};
-        if (players[myId]) myRole = players[myId].role || '';
+        if (players[myId]) {
+          if (players[myId].role) {
+            myRole = players[myId].role;
+          } else if (myRole && ROLES[myRole] && !roleTaken(myRole, myId)) {
+            players[myId].role = myRole;
+            sendToHost({ t: 'pickRole', role: myRole, name: myName });
+          }
+        }
         emitUI('Terhubung ke server');
       } else if (msg.t === 'start') {
         players = msg.players || players;
@@ -167,8 +183,12 @@
     });
     peer.on('open', function (id) {
       myId = id;
-      players = {};
-      players[myId] = { id: myId, name: myName, role: '', isHost: true };
+      if (!players[myId]) {
+        players[myId] = { id: myId, name: myName, role: myRole || '', isHost: true };
+      } else {
+        players[myId].name = myName;
+        if (!players[myId].role && myRole) players[myId].role = myRole;
+      }
       emitUI('Server siap! Bagikan kode di atas ke teman.');
     });
     peer.on('connection', function (conn) {
@@ -217,11 +237,15 @@
     }, 12000);
     peer.on('open', function (id) {
       myId = id;
+      if (hostConn && hostConn.open) {
+        sendToHost({ t: 'join', name: myName, role: myRole });
+        return;
+      }
       hostConn = peer.connect(PREFIX + roomCode, { reliable: true, serialization: 'json' });
       hostConn.on('open', function () {
         if (joinTimer) { clearTimeout(joinTimer); joinTimer = null; }
         bindConn(hostConn);
-        sendToHost({ t: 'join', name: myName });
+        sendToHost({ t: 'join', name: myName, role: myRole });
         emitUI('Terhubung! Pilih peranmu.');
       });
       hostConn.on('error', function () {
@@ -243,12 +267,19 @@
       emitUI('', 'Peran itu sudah diambil pemain lain.');
       return;
     }
+    myRole = role;
     if (isHost) {
-      myRole = role;
-      if (players[myId]) players[myId].role = role;
-      pushLobby();
+      if (myId) {
+        if (!players[myId]) players[myId] = { id: myId, name: myName, role: role, isHost: true };
+        else players[myId].role = role;
+        pushLobby();
+      } else {
+        emitUI('Peran dipilih, menunggu server siap...');
+      }
     } else {
-      sendToHost({ t: 'pickRole', role: role });
+      if (players[myId]) players[myId].role = role;
+      emitUI('Memilih peran...');
+      sendToHost({ t: 'pickRole', role: role, name: myName });
     }
   }
 
@@ -257,7 +288,8 @@
     var list = Object.keys(players);
     for (var i = 0; i < list.length; i++) {
       if (!players[list[i]].role) {
-        emitUI('', 'Semua pemain harus memilih peran dulu!');
+        var who = players[list[i]].name || 'Pemain';
+        emitUI('', who + ' belum memilih peran!');
         return;
       }
     }
