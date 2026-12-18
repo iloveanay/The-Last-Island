@@ -495,7 +495,7 @@
       : act === 'loot' ? (lt.icon + '|' + lt.lbl)
       : act === 'forge' ? (fg.icon + '|' + fg.lbl)
       : act === 'rock' ? (!hasPick ? '\u26D4|Butuh beliung' : tool === 'pick' ? '\u26CF\uFE0F|Gali Tanah' : '\u26CF\uFE0F|Pilih Beliung')
-      : act === 'chop' ? (!hasAxe ? '\u26D4|Butuh kapak' : tool === 'axe' ? '\uD83E\uDE93|' + (tg.kind === 'tree' ? 'Tebang ' : 'Potong ') + tg.left : '\u26CF\uFE0F|Pilih Kapak')
+      : act === 'chop' ? (!hasAxe ? '\u26D4|Butuh kapak' : tool === 'axe' ? '\uD83E\uDE93|' + (tg.kind === 'tree' ? 'Tebang ' : 'Potong ') + tg.left : '\uD83E\uDE93|Pilih Kapak')
       : (tool === 'axe' ? '\uD83E\uDE93|Pukul' : tool === 'pick' ? '\u26CF\uFE0F|Pukul' : '\uD83D\uDC4A|Action');
     if (al !== lastAct) {
       lastAct = al;
@@ -573,6 +573,7 @@
     Places.update(t);
     Zombies.update(p.x, p.y, p.z, dt, t, damage, stance === 2 ? 0.3 : stance === 1 ? 0.55 : 1);
     NPC.update(p, dt, t, !!(intro || cine || dead || climax || ending));
+    if (window.Fishing && Fishing.update) Fishing.update(p, dt, t);
     if (window.Net) Net.update(p, stance, dt);
     Story.updateAltar(t);
     Rocks.update(dt);
