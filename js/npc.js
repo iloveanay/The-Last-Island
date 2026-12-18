@@ -3,7 +3,7 @@
   var W = window.World, A = window.Chunks.at, M = window.Chunks.mine, $ = function (id) { return document.getElementById(id); };
   var NEW = function () { return { axe: false, pick: false, shotgun: false, met: false, stage: 0, kills: 0, graveSeen: false, crates: {}, doorOpen: false }; };
   var ST = NEW(), ctx = null, K = null, KX = 0, KZ = 0, KY = 0, talking = false, typ = null, lastKills = 0, lastTrack = null, giving = false, shown = false;
-  var shootCd = 0, flashT = 0, waitNoted = false, walkPh = 0, climaxFired = false, searching = false, searchT = 0, exitStep = 3;
+  var shootCd = 0, flashT = 0, waitNoted = false, walkPh = 0, climaxFired = false, searching = false, searchT = 0, exitStep = 3, kakekHidden = false;
 
   // ---------- Bengkel / Toko Tua dekat Bianglala (Kincir Angin) ----------
   var shopGroup = new THREE.Group(), shopBuilt = false, shopSolids = [], doorMesh = null, doorSolid = null, doorPos = null;
@@ -397,7 +397,7 @@
       if (window.Places && window.Places.chestOpen) window.Places.chestOpen(ST.shotgun);
     }
     if (!v) canTalkFlag = false;
-    if (K) { if (v && !K.root.parent) W.scene.add(K.root); else if (!v && K.root.parent) K.root.parent.remove(K.root); }
+    if (K) { var showK = v && !kakekHidden; if (showK && !K.root.parent) W.scene.add(K.root); else if (!showK && K.root.parent) K.root.parent.remove(K.root); }
     shown = v;
   }
 
@@ -516,6 +516,7 @@
   }
 
   function talk() {
+    if (kakekHidden) return;
     if (talking) return;
     if (!ST.met) { greeting(); return; }
     open(); hub();
@@ -572,6 +573,7 @@
 
   function update(p, dt, t, blocked) {
     if (!shown || !K) return;
+    if (kakekHidden) { canTalkFlag = false; }
     if (lootBuilt) {
       for (var li = 0; li < lootList.length; li++) {
         var lo = lootList[li];
@@ -580,6 +582,7 @@
         lo.mark.position.y = lo.baseY + Math.sin(t * 2.8 + li) * 0.2;
       }
     }
+    if (kakekHidden) return;
     var dx = KX - p.x, dz = KZ - p.z, d = Math.sqrt(dx * dx + dz * dz);
     if (d < 0.75 && d > 0.001) { p.x = KX - dx / d * 0.75; p.z = KZ - dz / d * 0.75; }
 
@@ -714,6 +717,14 @@
     init: function (c) { ctx = c; }, show: show, update: update, talk: talk, busy: function () { return talking; },
     canTalk: function () { return canTalkFlag; }, hasAxe: function () { return ST.axe; }, hasPick: function () { return ST.pick; },
     givePick: function () { ST.pick = true; }, stage: function () { return ST.stage; },
+    setHiddenKakek: function (h) {
+      kakekHidden = !!h;
+      if (K && K.root) {
+        if (kakekHidden && K.root.parent) K.root.parent.remove(K.root);
+        else if (!kakekHidden && shown && !K.root.parent) W.scene.add(K.root);
+      }
+      if (kakekHidden) canTalkFlag = false;
+    },
     doorTarget: doorTarget, openDoor: openDoorGame, doorBusy: function () { return doorActive; },
     lootTarget: lootTarget, takeLoot: takeLoot,
     completeEnding: function () { ST.stage = 9; ST.shotgun = false; climaxFired = false; searching = false; var hp = homePos(); KX = hp.x; KZ = hp.z; KY = hp.y; if (K) K.root.position.set(KX, KY, KZ); },
