@@ -342,10 +342,18 @@
       if (t > 41.0) finishEnding();
     }
   }
-  $('btnEnd1').addEventListener('click', function () { startEnding(1); });
-  $('btnEnd2').addEventListener('click', function () { startEnding(2); });
+  function triggerEnding(k) {
+    if (window.Net && Net.active() && window.MpStory) {
+      $('choiceOverlay').hidden = true;
+      if (climax) { Story.endClimax(); climax = null; }
+      Net.sendEvent({ t: 'ending', kind: k });
+    } else startEnding(k);
+  }
+  $('btnEnd1').addEventListener('click', function () { triggerEnding(1); });
+  $('btnEnd2').addEventListener('click', function () { triggerEnding(2); });
   $('introSkip').addEventListener('click', function () {
-    if (intro) intro.t = intro.t < T.wake ? T.wake : T.end + 0.1;
+    if (window.MpStory && MpStory.busy()) MpStory.skip();
+    else if (intro) intro.t = intro.t < T.wake ? T.wake : T.end + 0.1;
     else if (climax && !climax.chosen) climax.t = 15.5;
     else if (ending) ending.t = ending.kind === 1 ? 26.1 : 41.1;
   });
@@ -434,7 +442,7 @@
     gu.value = t;
     var inside = Places.inside(p.x, p.y - 1.7, p.z);
     W.setInterior(!!((intro && !intro.swapped) || climax || (ending && ending.kind === 1 && !ending.p1) || (ending && ending.kind === 2 && !ending.p1)));             // hanya gelap saat adegan cerita pembuka
-    if (dead || cine || intro || climax || ending || NPC.busy() || (mpTalk && mpTalk.lock) || (NPC.doorBusy && NPC.doorBusy()) || (window.Forge && Forge.busy()) || (window.Fishing && Fishing.busy())) { mv.x = mv.y = 0; jump = dive = chop = false; actDown = actPress = false; }
+    if (dead || cine || intro || climax || ending || (window.MpStory && MpStory.busy()) || NPC.busy() || (mpTalk && mpTalk.lock) || (NPC.doorBusy && NPC.doorBusy()) || (window.Forge && Forge.busy()) || (window.Fishing && Fishing.busy())) { mv.x = mv.y = 0; jump = dive = chop = false; actDown = actPress = false; }
     if (stance === 1 && Math.hypot(mv.x, mv.y) > 0.35) stance = 0;
     var sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     var fx = -sy, fz = -cy, rx = cy, rz = -sy;
@@ -488,8 +496,10 @@
         p3t = (window.Net && Net.active() && Net.role() !== 'p3' && Net.hasRole('p3')) ? Net.rolePos('p3') : null,
         nearP3 = !!(p3t && Math.hypot(p3t.x - p.x, p3t.z - p.z) < 4.5),
         canFishNow = !!(window.Fishing && Fishing.canFish(p)),
-        act = (NPC.canTalk() || nearP3) ? 'talk' : (canFishNow ? 'fish' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit'))))));
+        canHammer = !!(window.Net && Net.active() && Net.role() === 'p2' && window.MpStory && !MpStory.hasHammer() && inv.iron >= 1),
+        act = (NPC.canTalk() || nearP3) ? 'talk' : (canHammer ? 'hammer' : (canFishNow ? 'fish' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit')))))));
     var al = act === 'talk' ? '\uD83D\uDCAC|Bicara'
+      : act === 'hammer' ? '\uD83D\uDD28|Buat Palu'
       : act === 'fish' ? '\uD83C\uDFA3|Memancing'
       : act === 'door' ? '\uD83D\uDEAA|Buka Pintu'
       : act === 'loot' ? (lt.icon + '|' + lt.lbl)
@@ -513,6 +523,11 @@
     if (act === 'talk' && actPress) {
       if (nearP3 && window.Net && Net.active()) startMpTalk();
       else NPC.talk();
+    }
+    else if (act === 'hammer' && actPress && window.MpStory) {
+      inv.iron = Math.max(0, inv.iron - 1); updInv(); MpStory.giveHammer();
+      note('Palu selesai dibuat! Siap membantu memperbaiki perahu.');
+      if (window.Net) Net.sendEvent({ t: 'hammer', name: Net.myName() });
     }
     else if (act === 'fish' && actPress && window.Fishing) Fishing.open();
     else if (act === 'door' && actPress) NPC.openDoor();
@@ -559,6 +574,7 @@
     if (intro && intro.cam) { var ic = intro.cam; cam.position.set(ic[0], ic[1], ic[2]); cam.lookAt(ic[3], ic[4], ic[5]); }
     if (climax && climax.cam) { var cc = climax.cam; cam.position.set(cc[0], cc[1], cc[2]); cam.lookAt(cc[3], cc[4], cc[5]); }
     if (ending && ending.cam) { var ec = ending.cam; cam.position.set(ec[0], ec[1], ec[2]); cam.lookAt(ec[3], ec[4], ec[5]); }
+    if (window.MpStory && MpStory.busy()) { var mc = MpStory.update(dt); if (mc) { cam.position.set(mc[0], mc[1], mc[2]); cam.lookAt(mc[3], mc[4], mc[5]); } }
 
     var uw = p.y < W.waveY(p.x, p.z, t) - 0.05;
     W.setUnderwater(uw);
@@ -622,7 +638,13 @@
     $('hud').hidden = false;
     W.frame = frame;
     W.setMenuMode(false);
-    if (!sv && !isMulti) startIntro(); else endIntro();
+    if (window.MpStory) MpStory.reset();
+    if (isMulti && window.MpStory) {
+      var r0 = Net.role();
+      if (r0 === 'p2' || r0 === 'p3') { endIntro(); MpStory.startIntro(r0); }
+      else startIntro();
+    } else if (!sv && !isMulti) startIntro();
+    else endIntro();
   }
   function stop() {
     writeSave();
@@ -639,6 +661,7 @@
     Fish.show(false);
     Zombies.show(false);
     if (window.Fishing) Fishing.close();
+    if (window.MpStory) MpStory.reset();
     mpTalk = null;
     if (NPC.setHiddenKakek) NPC.setHiddenKakek(false);
     NPC.show(false);
@@ -783,6 +806,17 @@
         if (mpTalk.show) mpTalk.show();
       } else if (ev.t === 'talkEnd') {
         closeMpTalk(false);
+      } else if (ev.t === 'hammer') {
+        note((ev.name || 'Si Terdampar') + ' berhasil membuat Palu dari 1 seng!');
+      } else if (ev.t === 'ending' && window.MpStory) {
+        var ek = ev.kind === 2 ? 2 : 1;
+        MpStory.startEnding(ek, Net.role(), function () {
+          NPC.completeEnding();
+          $('endBadge').textContent = ek === 1 ? 'ENDING 1' : 'ENDING 2';
+          $('endTitle').textContent = ek === 1 ? 'Pulang dengan Damai' : (Net.role() === 'p3' ? 'Bebas dari Time Loop' : 'Akhirnya Kau Datang Juga, Nak');
+          $('endingStats').textContent = 'Zombie dikalahkan: ' + Zombies.kills() + '  •  Gelondong: ' + inv.log;
+          $('endingScreen').hidden = false;
+        });
       }
     });
   }
