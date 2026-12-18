@@ -39,7 +39,7 @@
   var hostConn = null;  // Client: DataConnection ke Host
   var players = {};     // peerId -> { id, name, role, isHost }
   var avatars = {};     // peerId -> { grp, bodyGrp, armL, armR, legL, legR, headGrp, tx, ty, tz, tyaw, stance, role, phase }
-  var inGame = false, syncT = 0, uiCb = null, startCb = null, evCb = null;
+  var inGame = false, syncT = 0, uiCb = null, startCb = null, evCb = null, mcWarned = false;
 
   function genCode() {
     var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
@@ -110,6 +110,7 @@
         var r = msg.role;
         if (r && ROLES[r] && !roleTaken(r, fromId)) {
           players[fromId].role = r;
+          if (r === 'mc') mcWarned = false;
         }
         pushLobby();
       } else if (msg.t === 'state') {
@@ -272,6 +273,7 @@
       return;
     }
     myRole = role;
+    if (role === 'mc') mcWarned = false;
     if (isHost) {
       if (myId) {
         if (!players[myId]) players[myId] = { id: myId, name: myName, role: role, isHost: true };
@@ -290,18 +292,41 @@
   function startMatch() {
     if (!isHost) return;
     var list = Object.keys(players);
-    for (var i = 0; i < list.length; i++) {
-      var pid = list[i];
+    var i, pid;
+    for (i = 0; i < list.length; i++) {
+      pid = list[i];
       if (pid !== myId && (!conns[pid] || !conns[pid].open)) {
         emitUI('', (players[pid].name || 'Teman') + ' sedang terputus. Tunggu tersambung ulang!');
         return;
       }
+    }
+    // Wajib ada 1 pemain sebagai Penambang (MC) karena alur utama bergantung padanya
+    var hasMc = false;
+    for (i = 0; i < list.length; i++) {
+      if (players[list[i]].role === 'mc') { hasMc = true; break; }
+    }
+    if (!hasMc) {
+      var hostPl = players[myId];
+      if (hostPl && hostPl.role && !mcWarned) {
+        mcWarned = true;
+        emitUI('', 'Wajib ada Penambang (MC)! Pilih MC dulu, atau tekan Mulai sekali lagi agar Host otomatis menjadi MC.');
+        return;
+      }
+      // Host otomatis menjadi MC (langsung jika Host belum pilih peran, atau setelah peringatan kedua)
+      myRole = 'mc';
+      if (hostPl) hostPl.role = 'mc';
+      mcWarned = false;
+      pushLobby();
+    }
+    for (i = 0; i < list.length; i++) {
+      pid = list[i];
       if (!players[pid].role) {
         var who = players[pid].name || 'Pemain';
         emitUI('', who + ' belum memilih peran!');
         return;
       }
     }
+    mcWarned = false;
     inGame = true;
     broadcast({ t: 'start', players: players });
     if (startCb) startCb();
@@ -677,7 +702,7 @@
     conns = {};
     if (hostConn) { try { hostConn.close(); } catch (e) {} hostConn = null; }
     if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
-    players = {}; isHost = false; roomCode = ''; myId = ''; myRole = '';
+    players = {}; isHost = false; roomCode = ''; myId = ''; myRole = ''; mcWarned = false;
   }
 
   window.Net = {
