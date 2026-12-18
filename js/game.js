@@ -10,7 +10,7 @@
   var p = { x: 0, y: 0, z: 0, vy: 0, yaw: Math.PI, pitch: 0, swim: false, drop: 0 };
   var mv = { x: 0, y: 0 }, jump = false, dive = false, chop = false, cd = 0, kick = 0, inv = { log: 0, iron: 0, stone: 0, ammo: 0 }, running = false;
   var hp = 100, hitCd = 0, hurtT = 0, lastHurt = 0, dead = false, mineSeen = false, cine = null, intro = null, climax = null, ending = null, saveT = 0, stance = 0, camDrop = 0, actDown = false, actPress = false, lastAct = null;
-  var tool = 'hand', hadAxe = false, hadPick = false;
+  var tool = 'hand', hadAxe = false, hadPick = false, mpTalk = null;
   var grass, gc, gcx = 1e9, gcz = 1e9, gu = { value: 0 };
 
   // ---------- Rumput ----------
@@ -434,7 +434,7 @@
     gu.value = t;
     var inside = Places.inside(p.x, p.y - 1.7, p.z);
     W.setInterior(!!((intro && !intro.swapped) || climax || (ending && ending.kind === 1 && !ending.p1) || (ending && ending.kind === 2 && !ending.p1)));             // hanya gelap saat adegan cerita pembuka
-    if (dead || cine || intro || climax || ending || NPC.busy() || (NPC.doorBusy && NPC.doorBusy()) || (window.Forge && Forge.busy())) { mv.x = mv.y = 0; jump = dive = chop = false; actDown = actPress = false; }
+    if (dead || cine || intro || climax || ending || NPC.busy() || (mpTalk && mpTalk.lock) || (NPC.doorBusy && NPC.doorBusy()) || (window.Forge && Forge.busy()) || (window.Fishing && Fishing.busy())) { mv.x = mv.y = 0; jump = dive = chop = false; actDown = actPress = false; }
     if (stance === 1 && Math.hypot(mv.x, mv.y) > 0.35) stance = 0;
     var sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     var fx = -sy, fz = -cy, rx = cy, rz = -sy;
@@ -485,13 +485,17 @@
         fg = (!p.swim && window.Forge) ? Forge.target(p.x, p.z, p.yaw) : null,
         lt = (!p.swim && NPC.lootTarget) ? NPC.lootTarget(p.x, p.z, p.yaw) : null,
         dr = (!p.swim && NPC.doorTarget) ? NPC.doorTarget(p.x, p.z, p.yaw) : false,
-        act = NPC.canTalk() ? 'talk' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit')))));
+        p3t = (window.Net && Net.active() && Net.role() !== 'p3' && Net.hasRole('p3')) ? Net.rolePos('p3') : null,
+        nearP3 = !!(p3t && Math.hypot(p3t.x - p.x, p3t.z - p.z) < 4.5),
+        canFishNow = !!(window.Fishing && Fishing.canFish(p)),
+        act = (NPC.canTalk() || nearP3) ? 'talk' : (canFishNow ? 'fish' : (dr ? 'door' : (lt ? 'loot' : (fg ? 'forge' : (rk ? 'rock' : (tg ? 'chop' : 'hit'))))));
     var al = act === 'talk' ? '\uD83D\uDCAC|Bicara'
+      : act === 'fish' ? '\uD83C\uDFA3|Memancing'
       : act === 'door' ? '\uD83D\uDEAA|Buka Pintu'
       : act === 'loot' ? (lt.icon + '|' + lt.lbl)
       : act === 'forge' ? (fg.icon + '|' + fg.lbl)
       : act === 'rock' ? (!hasPick ? '\u26D4|Butuh beliung' : tool === 'pick' ? '\u26CF\uFE0F|Gali Tanah' : '\u26CF\uFE0F|Pilih Beliung')
-      : act === 'chop' ? (!hasAxe ? '\u26D4|Butuh kapak' : tool === 'axe' ? '\uD83E\uDE93|' + (tg.kind === 'tree' ? 'Tebang ' : 'Potong ') + tg.left : '\uD83E\uDE93|Pilih Kapak')
+      : act === 'chop' ? (!hasAxe ? '\u26D4|Butuh kapak' : tool === 'axe' ? '\uD83E\uDE93|' + (tg.kind === 'tree' ? 'Tebang ' : 'Potong ') + tg.left : '\u26CF\uFE0F|Pilih Kapak')
       : (tool === 'axe' ? '\uD83E\uDE93|Pukul' : tool === 'pick' ? '\u26CF\uFE0F|Pukul' : '\uD83D\uDC4A|Action');
     if (al !== lastAct) {
       lastAct = al;
@@ -506,7 +510,11 @@
       ch.classList.toggle('active', act !== 'hit');
     }
 
-    if (act === 'talk' && actPress) NPC.talk();
+    if (act === 'talk' && actPress) {
+      if (nearP3 && window.Net && Net.active()) startMpTalk();
+      else NPC.talk();
+    }
+    else if (act === 'fish' && actPress && window.Fishing) Fishing.open();
     else if (act === 'door' && actPress) NPC.openDoor();
     else if (act === 'loot' && actPress) NPC.takeLoot(lt);
     else if (act === 'forge' && actPress) Forge.open(fg.k);
@@ -592,6 +600,7 @@
     Zombies.show(true);
     if (!sv) Zombies.reset();
     NPC.show(true);
+    if (NPC.setHiddenKakek) NPC.setHiddenKakek(isMulti && Net.hasRole('p3'));
     if (sv) NPC.load(sv.npc, sv.npc === undefined); else NPC.reset();
     hadAxe = NPC.hasAxe(); hadPick = NPC.hasPick();
     tool = (sv && sv.tool) ? sv.tool : (hadPick ? 'pick' : hadAxe ? 'axe' : 'hand');
@@ -628,6 +637,9 @@
     if (grass) grass.visible = false;
     Fish.show(false);
     Zombies.show(false);
+    if (window.Fishing) Fishing.close();
+    mpTalk = null;
+    if (NPC.setHiddenKakek) NPC.setHiddenKakek(false);
     NPC.show(false);
     Rocks.show(false);
     if (climax) { Story.endClimax(); climax = null; }
@@ -701,6 +713,79 @@
     note: note
   });
 
+  function closeMpTalk(send) {
+    if (!mpTalk) return;
+    var wasSender = mpTalk.sender;
+    mpTalk = null;
+    $('dlg').classList.remove('on');
+    $('dlgChoices').innerHTML = '';
+    if (send && wasSender && window.Net) Net.sendEvent({ t: 'talkEnd' });
+  }
+  function startMpTalk() {
+    if (!window.Net || !Net.active()) return;
+    var mcName = Net.getName('mc') || 'Penambang';
+    var p2Name = Net.getName('p2') || 'Teman';
+    Net.sendEvent({ t: 'talkStart', fromRole: Net.role(), mcName: mcName, p2Name: p2Name });
+  }
+  if (window.Net && Net.onEvent) {
+    Net.onEvent(function (ev) {
+      if (!ev || !ev.t) return;
+      if (ev.t === 'fish') {
+        var kn = Net.getName('p3') || 'Kakek';
+        note('Kakek (' + kn + ') dapat ' + ev.name + ' ' + ev.kg + ' kg [' + ev.rarity + ']!');
+      } else if (ev.t === 'talkStart') {
+        var isP3 = Net.role() === 'p3';
+        var isSender = Net.role() === ev.fromRole;
+        var hasP2 = Net.hasRole('p2');
+        var lines = hasP2 ? [
+          ['Kakek', 'Akhirnya kamu datang juga, ' + (ev.mcName || 'Nak') + '...'],
+          [ev.p2Name || 'Si Terdampar', 'Kamu kenal dia?'],
+          [ev.mcName || 'Penambang', 'Tidak.'],
+          [ev.p2Name || 'Si Terdampar', 'Kenapa dia menunggumu?'],
+          ['Kakek', 'Jangan takut. Aku bukan salah satu dari mereka...']
+        ] : [
+          ['Kakek', 'Akhirnya kamu datang juga, ' + (ev.mcName || 'Nak') + '...'],
+          ['Kakek', 'Cepat kumpulkan kayu dan seng di bengkel dekat kincir angin kota!']
+        ];
+        // POV Kakek: putar kamera menghadap pemain yang mengajak bicara
+        if (isP3) {
+          var tp = Net.rolePos(ev.fromRole);
+          if (tp) p.yaw = Math.atan2(-(tp.x - p.x), -(tp.z - p.z));
+        }
+        mpTalk = { i: 0, lines: lines, lock: isP3, sender: isSender };
+        $('dlg').classList.add('on');
+        function showLine() {
+          if (!mpTalk) return;
+          var cur = mpTalk.lines[mpTalk.i];
+          $('dlgName').textContent = cur[0];
+          $('dlgText').textContent = cur[1];
+          $('dlgChoices').innerHTML = '';
+          if (isSender) {
+            var b = document.createElement('button');
+            b.className = 'btn primary small';
+            b.textContent = mpTalk.i < mpTalk.lines.length - 1 ? 'Lanjut' : 'Selesai';
+            b.onclick = function () {
+              if (mpTalk.i < mpTalk.lines.length - 1) {
+                mpTalk.i++;
+                Net.sendEvent({ t: 'talkStep', i: mpTalk.i });
+              } else {
+                closeMpTalk(true);
+              }
+            };
+            $('dlgChoices').appendChild(b);
+          }
+        }
+        mpTalk.show = showLine;
+        showLine();
+      } else if (ev.t === 'talkStep' && mpTalk) {
+        mpTalk.i = ev.i || 0;
+        if (mpTalk.show) mpTalk.show();
+      } else if (ev.t === 'talkEnd') {
+        closeMpTalk(false);
+      }
+    });
+  }
+  if (window.Fishing) Fishing.init({ note: note, heal: function (n) { hp = Math.min(100, hp + n); updateHp(); } });
   Rocks.init({ note: note });
   window.Game = { start: start, stop: stop, note: note, hasSave: function () { return !!readSave(); } };
 })();
