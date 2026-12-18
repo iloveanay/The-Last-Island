@@ -1,4 +1,4 @@
-var CACHE = 'tli-v6';
+var CACHE = 'tli-v7';
 var ASSETS = [
   './',
   './index.html',
@@ -18,6 +18,7 @@ var ASSETS = [
   './js/npc.js',
   './js/forge.js',
   './js/fishing.js',
+  './js/mpstory.js',
   './js/net.js',
   './js/game.js',
   './js/loading.js',
