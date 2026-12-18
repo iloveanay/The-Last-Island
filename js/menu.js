@@ -114,7 +114,8 @@
       var pl = st.players[ids[i]];
       if (pl.role) taken[pl.role] = pl.name;
       var rName = pl.role && Net.ROLES[pl.role] ? (Net.ROLES[pl.role].icon + ' ' + Net.ROLES[pl.role].label) : 'Belum pilih peran';
-      html += '<div class="lobby-item"><span>' + pl.name + (pl.isHost ? ' (Host)' : '') + '</span><span class="role-tag">' + rName + '</span></div>';
+      var safeName = String(pl.name || 'Pemain').replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+      html += '<div class="lobby-item"><span>' + safeName + (pl.isHost ? ' (Host)' : '') + '</span><span class="role-tag">' + rName + '</span></div>';
     }
     $('lobbyList').innerHTML = html;
 
