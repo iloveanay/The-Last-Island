@@ -177,36 +177,40 @@
     roomCode = genCode();
     if (cb) uiCb = cb;
     emitUI('Membuat server...');
-    peer = new Peer(PREFIX + roomCode, PEER_CFG);
-    peer.on('disconnected', function () {
-      if (peer && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} }
-    });
-    peer.on('open', function (id) {
-      myId = id;
-      if (!players[myId]) {
-        players[myId] = { id: myId, name: myName, role: myRole || '', isHost: true };
-      } else {
-        players[myId].name = myName;
-        if (!players[myId].role && myRole) players[myId].role = myRole;
-      }
-      emitUI('Server siap! Bagikan kode di atas ke teman.');
-    });
-    peer.on('connection', function (conn) {
-      if (Object.keys(players).length >= 3) {
-        conn.on('open', function () { conn.send({ t: 'full' }); conn.close(); });
-        return;
-      }
-      conns[conn.peer] = conn;
-      bindConn(conn);
-    });
-    peer.on('error', function (err) {
-      if (err && err.type === 'unavailable-id') {
-        roomCode = genCode();
-        createRoom(myName, uiCb);
-      } else {
-        emitUI('', 'Gagal membuat server: ' + (err && err.type ? err.type : 'koneksi'));
-      }
-    });
+    function openHostPeer() {
+      peer = new Peer(PREFIX + roomCode, PEER_CFG);
+      peer.on('disconnected', function () {
+        if (peer && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} }
+      });
+      peer.on('open', function (id) {
+        myId = id;
+        if (!players[myId]) {
+          players[myId] = { id: myId, name: myName, role: myRole || '', isHost: true };
+        } else {
+          players[myId].name = myName;
+          if (!players[myId].role && myRole) players[myId].role = myRole;
+        }
+        emitUI('Server siap! Bagikan kode di atas ke teman.');
+      });
+      peer.on('connection', function (conn) {
+        if (Object.keys(players).length >= 3) {
+          conn.on('open', function () { conn.send({ t: 'full' }); conn.close(); });
+          return;
+        }
+        conns[conn.peer] = conn;
+        bindConn(conn);
+      });
+      peer.on('error', function (err) {
+        if (err && err.type === 'unavailable-id') {
+          try { peer.destroy(); } catch (e) {}
+          roomCode = genCode();
+          openHostPeer();
+        } else {
+          emitUI('', 'Gagal membuat server: ' + (err && err.type ? err.type : 'koneksi'));
+        }
+      });
+    }
+    openHostPeer();
   }
 
   function joinRoom(name, code, cb) {
@@ -287,8 +291,13 @@
     if (!isHost) return;
     var list = Object.keys(players);
     for (var i = 0; i < list.length; i++) {
-      if (!players[list[i]].role) {
-        var who = players[list[i]].name || 'Pemain';
+      var pid = list[i];
+      if (pid !== myId && (!conns[pid] || !conns[pid].open)) {
+        emitUI('', (players[pid].name || 'Teman') + ' sedang terputus. Tunggu tersambung ulang!');
+        return;
+      }
+      if (!players[pid].role) {
+        var who = players[pid].name || 'Pemain';
         emitUI('', who + ' belum memilih peran!');
         return;
       }
@@ -352,34 +361,43 @@
   }
 
   function makeLeg(side, pantsMat, bootMat, soleMat) {
-    var pivot = new THREE.Group();
-    pivot.position.set(side * 0.145, 0.84, 0);
+    var hip = new THREE.Group();
+    hip.position.set(side * 0.145, 0.84, 0);
     // Paha
-    addMesh(pivot, new THREE.CylinderGeometry(0.105, 0.095, 0.4, 12), pantsMat, 0, -0.2, 0);
-    // Lutut
-    addMesh(pivot, new THREE.SphereGeometry(0.092, 10, 10), pantsMat, 0, -0.4, 0);
+    addMesh(hip, new THREE.CylinderGeometry(0.105, 0.095, 0.4, 12), pantsMat, 0, -0.2, 0);
+    // Sendi lutut (bisa menekuk!)
+    var knee = new THREE.Group();
+    knee.position.set(0, -0.4, 0);
+    hip.add(knee);
+    addMesh(knee, new THREE.SphereGeometry(0.092, 10, 10), pantsMat, 0, 0, 0);
     // Betis
-    addMesh(pivot, new THREE.CylinderGeometry(0.09, 0.078, 0.34, 12), pantsMat, 0, -0.57, 0);
+    addMesh(knee, new THREE.CylinderGeometry(0.09, 0.078, 0.34, 12), pantsMat, 0, -0.17, 0);
     // Sepatu boot & sol
-    addMesh(pivot, new THREE.BoxGeometry(0.16, 0.12, 0.28), bootMat, 0, -0.77, -0.05);
-    addMesh(pivot, new THREE.BoxGeometry(0.17, 0.035, 0.3), soleMat, 0, -0.825, -0.05);
-    return pivot;
+    addMesh(knee, new THREE.BoxGeometry(0.16, 0.12, 0.28), bootMat, 0, -0.37, -0.05);
+    addMesh(knee, new THREE.BoxGeometry(0.17, 0.035, 0.3), soleMat, 0, -0.425, -0.05);
+    return { hip: hip, knee: knee };
   }
 
   function makeArm(side, shirtMat, skinMat, cuffMat) {
-    var pivot = new THREE.Group();
-    pivot.position.set(side * 0.335, 1.43, 0);
+    var sh = new THREE.Group();
+    sh.position.set(side * 0.335, 0.55, 0); // relatif terhadap torsoGrp (y=0.88)
     // Bahu
-    addMesh(pivot, new THREE.SphereGeometry(0.095, 12, 10), shirtMat, 0, 0, 0);
+    addMesh(sh, new THREE.SphereGeometry(0.095, 12, 10), shirtMat, 0, 0, 0);
     // Lengan atas
-    addMesh(pivot, new THREE.CylinderGeometry(0.082, 0.074, 0.32, 12), shirtMat, 0, -0.17, 0);
-    // Siku & lipatan lengan
-    addMesh(pivot, new THREE.SphereGeometry(0.072, 10, 10), cuffMat, 0, -0.33, 0);
+    addMesh(sh, new THREE.CylinderGeometry(0.082, 0.074, 0.32, 12), shirtMat, 0, -0.17, 0);
+    // Sendi siku (bisa menekuk!)
+    var elbow = new THREE.Group();
+    elbow.position.set(0, -0.33, 0);
+    sh.add(elbow);
+    addMesh(elbow, new THREE.SphereGeometry(0.072, 10, 10), cuffMat, 0, 0, 0);
     // Lengan bawah
-    addMesh(pivot, new THREE.CylinderGeometry(0.064, 0.055, 0.24, 10), skinMat, 0, -0.45, 0);
+    addMesh(elbow, new THREE.CylinderGeometry(0.064, 0.055, 0.24, 10), skinMat, 0, -0.12, 0);
     // Tangan
-    addMesh(pivot, new THREE.SphereGeometry(0.062, 10, 10), skinMat, 0, -0.59, -0.01);
-    return pivot;
+    var hand = new THREE.Group();
+    hand.position.set(0, -0.26, -0.01);
+    elbow.add(hand);
+    addMesh(hand, new THREE.SphereGeometry(0.062, 10, 10), skinMat, 0, 0, 0);
+    return { sh: sh, elbow: elbow, hand: hand };
   }
 
   function buildAvatarModel(role, tagName, showTag) {
@@ -403,33 +421,39 @@
     var eyeWhite = mat(0xf6f6f6, 0.25, 0.0);
     var eyeDark = mat(0x1a1d20, 0.2, 0.1);
 
-    // Kaki & lengan berartikulasi
-    var legL = makeLeg(-1, pantsMat, bootMat, soleMat);
-    var legR = makeLeg(1, pantsMat, bootMat, soleMat);
-    var armL = makeArm(-1, shirtMat, skinMat, trimMat);
-    var armR = makeArm(1, shirtMat, skinMat, trimMat);
-    bodyGrp.add(legL, legR, armL, armR);
+    // Sendi pinggang terpisah (agar badan atas bisa membungkuk tanpa memiringkan kaki)
+    var torsoGrp = new THREE.Group();
+    torsoGrp.position.set(0, 0.88, 0);
+    bodyGrp.add(torsoGrp);
+
+    // Kaki & lengan berartikulasi (paha->lutut, bahu->siku->tangan)
+    var legLO = makeLeg(-1, pantsMat, bootMat, soleMat);
+    var legRO = makeLeg(1, pantsMat, bootMat, soleMat);
+    var armLO = makeArm(-1, shirtMat, skinMat, trimMat);
+    var armRO = makeArm(1, shirtMat, skinMat, trimMat);
+    bodyGrp.add(legLO.hip, legRO.hip);
+    torsoGrp.add(armLO.sh, armRO.sh);
 
     // Pinggul & sabuk kulit dengan gesper kuningan
     addMesh(bodyGrp, new THREE.CylinderGeometry(0.24, 0.22, 0.18, 14), pantsMat, 0, 0.86, 0);
-    addMesh(bodyGrp, new THREE.CylinderGeometry(0.255, 0.255, 0.065, 14), leatherMat, 0, 0.93, 0);
-    addMesh(bodyGrp, new THREE.BoxGeometry(0.095, 0.075, 0.04), brassMat, 0, 0.93, -0.25);
+    addMesh(torsoGrp, new THREE.CylinderGeometry(0.255, 0.255, 0.065, 14), leatherMat, 0, 0.05, 0);
+    addMesh(torsoGrp, new THREE.BoxGeometry(0.095, 0.075, 0.04), brassMat, 0, 0.05, -0.25);
 
     // Torso / Jaket + kerah + leher
-    addMesh(bodyGrp, new THREE.CylinderGeometry(0.275, 0.235, 0.56, 16), shirtMat, 0, 1.22, 0);
-    addMesh(bodyGrp, new THREE.CylinderGeometry(0.11, 0.13, 0.12, 12), skinMat, 0, 1.54, 0);
-    addMesh(bodyGrp, new THREE.TorusGeometry(0.135, 0.032, 8, 16), trimMat, 0, 1.51, 0, Math.PI / 2, 0, 0);
+    addMesh(torsoGrp, new THREE.CylinderGeometry(0.275, 0.235, 0.56, 16), shirtMat, 0, 0.34, 0);
+    addMesh(torsoGrp, new THREE.CylinderGeometry(0.11, 0.13, 0.12, 12), skinMat, 0, 0.66, 0);
+    addMesh(torsoGrp, new THREE.TorusGeometry(0.135, 0.032, 8, 16), trimMat, 0, 0.63, 0, Math.PI / 2, 0, 0);
 
     // Kantong dada & kancing
-    addMesh(bodyGrp, new THREE.BoxGeometry(0.11, 0.11, 0.03), trimMat, 0.11, 1.31, -0.235);
-    addMesh(bodyGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 1.39, -0.255);
-    addMesh(bodyGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 1.24, -0.248);
-    addMesh(bodyGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 1.09, -0.24);
+    addMesh(torsoGrp, new THREE.BoxGeometry(0.11, 0.11, 0.03), trimMat, 0.11, 0.43, -0.235);
+    addMesh(torsoGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 0.51, -0.255);
+    addMesh(torsoGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 0.36, -0.248);
+    addMesh(torsoGrp, new THREE.SphereGeometry(0.018, 8, 8), brassMat, 0, 0.21, -0.24);
 
     // Kepala & wajah detail (telinga, mata, alis, hidung, rambut)
     var headGrp = new THREE.Group();
-    headGrp.position.set(0, 1.74, 0);
-    bodyGrp.add(headGrp);
+    headGrp.position.set(0, 0.86, 0);
+    torsoGrp.add(headGrp);
 
     addMesh(headGrp, new THREE.SphereGeometry(0.195, 18, 16), skinMat, 0, 0, 0);
     // Telinga kiri/kanan
@@ -461,23 +485,23 @@
       headGrp.add(beam);
 
       // Ransel kulit penambang + gulungan tali + beliung mini di punggung
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.32, 0.38, 0.18), leatherMat, 0, 1.24, 0.25);
-      addMesh(bodyGrp, new THREE.CylinderGeometry(0.07, 0.07, 0.34, 12), mat(0xb69567, 0.92, 0.0), 0, 1.47, 0.26, 0, 0, Math.PI / 2);
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.04, 0.52, 0.04), leatherMat, -0.18, 1.26, 0.33, 0, 0, -0.35);
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.24, 0.045, 0.045), mat(0x88929b, 0.35, 0.8), -0.26, 1.48, 0.33, 0, 0, -0.35);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.32, 0.38, 0.18), leatherMat, 0, 0.36, 0.25);
+      addMesh(torsoGrp, new THREE.CylinderGeometry(0.07, 0.07, 0.34, 12), mat(0xb69567, 0.92, 0.0), 0, 0.59, 0.26, 0, 0, Math.PI / 2);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.04, 0.52, 0.04), leatherMat, -0.18, 0.38, 0.33, 0, 0, -0.35);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.24, 0.045, 0.045), mat(0x88929b, 0.35, 0.8), -0.26, 0.60, 0.33, 0, 0, -0.35);
       // Tali bahu rompi
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.06, 0.54, 0.04), trimMat, -0.13, 1.24, -0.22);
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.06, 0.54, 0.04), trimMat, 0.13, 1.24, -0.22);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.06, 0.54, 0.04), trimMat, -0.13, 0.36, -0.22);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.06, 0.54, 0.04), trimMat, 0.13, 0.36, -0.22);
     } else if (role === 'p2') {
       // Syal/bandana terdampar + ikat kepala pelaut
       var scarfMat = mat(def.hat, 0.85, 0.03);
       addMesh(headGrp, new THREE.TorusGeometry(0.198, 0.035, 8, 18), scarfMat, 0, 0.095, 0, Math.PI / 2, 0, 0);
       addMesh(headGrp, new THREE.ConeGeometry(0.055, 0.16, 8), scarfMat, 0.06, 0.06, 0.23, 0.65, 0, 0.3);
-      addMesh(bodyGrp, new THREE.TorusGeometry(0.185, 0.048, 10, 18), trimMat, 0, 1.49, 0, Math.PI / 2, 0, 0);
+      addMesh(torsoGrp, new THREE.TorusGeometry(0.185, 0.048, 10, 18), trimMat, 0, 0.61, 0, Math.PI / 2, 0, 0);
       // Tas selempang & tabung peta laut di punggung
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.06, 0.66, 0.04), leatherMat, 0.04, 1.22, -0.23, 0, 0, 0.62);
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.14, 0.2, 0.22), leatherMat, -0.26, 0.94, 0.04);
-      addMesh(bodyGrp, new THREE.CylinderGeometry(0.052, 0.052, 0.38, 10), mat(0x9e7445, 0.8, 0.05), 0.12, 1.26, 0.26, 0.1, 0, -0.45);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.06, 0.66, 0.04), leatherMat, 0.04, 0.34, -0.23, 0, 0, 0.62);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.14, 0.2, 0.22), leatherMat, -0.26, 0.06, 0.04);
+      addMesh(torsoGrp, new THREE.CylinderGeometry(0.052, 0.052, 0.38, 10), mat(0x9e7445, 0.8, 0.05), 0.12, 0.38, 0.26, 0.1, 0, -0.45);
     } else {
       // Kakek: kumis & janggut putih lebat, kacamata bulat logam, topi tua, dan joran pancing di punggung
       addMesh(headGrp, new THREE.SphereGeometry(0.11, 12, 10), hairMat, 0, -0.145, -0.12);
@@ -491,10 +515,10 @@
       addMesh(headGrp, new THREE.CylinderGeometry(0.195, 0.22, 0.12, 16), capMat, 0, 0.14, 0);
       addMesh(headGrp, new THREE.CylinderGeometry(0.28, 0.295, 0.025, 18), capMat, 0, 0.085, 0);
       // Joran pancing kayu di punggung (ikon peran Kakek!)
-      addMesh(bodyGrp, new THREE.CylinderGeometry(0.014, 0.022, 1.35, 8), mat(0x8a6139, 0.72, 0.05), 0.16, 1.48, 0.23, 0, 0, 0.28);
-      addMesh(bodyGrp, new THREE.CylinderGeometry(0.038, 0.038, 0.04, 10), brassMat, 0.04, 1.05, 0.26, 0, 0, Math.PI / 2);
+      addMesh(torsoGrp, new THREE.CylinderGeometry(0.014, 0.022, 1.35, 8), mat(0x8a6139, 0.72, 0.05), 0.16, 0.60, 0.23, 0, 0, 0.28);
+      addMesh(torsoGrp, new THREE.CylinderGeometry(0.038, 0.038, 0.04, 10), brassMat, 0.04, 0.17, 0.26, 0, 0, Math.PI / 2);
       // Kantong kecil di sabuk
-      addMesh(bodyGrp, new THREE.BoxGeometry(0.12, 0.15, 0.09), leatherMat, 0.22, 0.92, -0.05);
+      addMesh(torsoGrp, new THREE.BoxGeometry(0.12, 0.15, 0.09), leatherMat, 0.22, 0.04, -0.05);
     }
 
     if (showTag !== false && tagName) {
@@ -503,7 +527,12 @@
     }
 
     return {
-      grp: g, bodyGrp: bodyGrp, armL: armL, armR: armR, legL: legL, legR: legR, headGrp: headGrp,
+      grp: g, bodyGrp: bodyGrp, torsoGrp: torsoGrp,
+      armL: armLO.sh, elbowL: armLO.elbow, handL: armLO.hand,
+      armR: armRO.sh, elbowR: armRO.elbow, handR: armRO.hand,
+      legL: legLO.hip, kneeL: legLO.knee,
+      legR: legRO.hip, kneeR: legRO.knee,
+      headGrp: headGrp,
       role: role
     };
   }
@@ -517,7 +546,12 @@
     if (!m) return null;
     W.scene.add(m.grp);
     avatars[id] = {
-      grp: m.grp, bodyGrp: m.bodyGrp, armL: m.armL, armR: m.armR, legL: m.legL, legR: m.legR, headGrp: m.headGrp,
+      grp: m.grp, bodyGrp: m.bodyGrp, torsoGrp: m.torsoGrp,
+      armL: m.armL, elbowL: m.elbowL, handL: m.handL,
+      armR: m.armR, elbowR: m.elbowR, handR: m.handR,
+      legL: m.legL, kneeL: m.kneeL,
+      legR: m.legR, kneeR: m.kneeR,
+      headGrp: m.headGrp,
       tx: 0, ty: 0, tz: 0, tyaw: 0, stance: 0, role: role, phase: 0
     };
     return avatars[id];
@@ -576,15 +610,25 @@
 
       a.phase += dt * (4 + speed * 2.2);
       var swing = Math.sin(a.phase) * 0.62 * moving;
-      a.legL.rotation.x = swing;
-      a.legR.rotation.x = -swing;
-      a.armL.rotation.x = -swing * 0.85;
-      a.armR.rotation.x = swing * 0.85;
+      var cBend = a.stance === 1 ? 0.55 : 0;
+      a.legL.rotation.x = swing - cBend * 0.55;
+      a.legR.rotation.x = -swing - cBend * 0.55;
+      if (a.kneeL) a.kneeL.rotation.x = Math.max(0, Math.sin(a.phase - 0.6)) * 0.72 * moving + cBend;
+      if (a.kneeR) a.kneeR.rotation.x = Math.max(0, Math.sin(a.phase + Math.PI - 0.6)) * 0.72 * moving + cBend;
 
-      // Gerak napas halus & postur duduk/tiarap
-      var crouch = a.stance === 2 ? -0.58 : a.stance === 1 ? -0.34 : 0;
-      a.bodyGrp.position.y = crouch + Math.sin(now * 2.2 + i) * 0.015 + Math.abs(Math.sin(a.phase)) * 0.04 * moving;
-      a.bodyGrp.rotation.x = a.stance === 2 ? -1.15 : a.stance === 1 ? 0.12 : 0.04 * moving;
+      a.armL.rotation.x = -swing * 0.82;
+      a.armR.rotation.x = swing * 0.82;
+      if (a.elbowL) a.elbowL.rotation.x = -0.18 - Math.max(0, Math.sin(a.phase)) * 0.42 * moving;
+      if (a.elbowR) a.elbowR.rotation.x = -0.18 - Math.max(0, Math.sin(a.phase + Math.PI)) * 0.42 * moving;
+
+      // Gerak napas halus & postur pinggang/jongkok/tiarap
+      var crouch = a.stance === 2 ? -0.58 : a.stance === 1 ? -0.26 : 0;
+      a.bodyGrp.position.y = crouch + Math.abs(Math.sin(a.phase)) * 0.04 * moving;
+      a.bodyGrp.rotation.x = a.stance === 2 ? -1.15 : 0;
+      if (a.torsoGrp) {
+        a.torsoGrp.position.y = 0.88 + Math.sin(now * 2.2 + i) * 0.015;
+        a.torsoGrp.rotation.x = a.stance === 1 ? -0.22 : -0.05 * moving;
+      }
       a.headGrp.rotation.y = Math.sin(now * 0.7 + i * 2) * 0.08 * (1 - moving);
     }
   }
