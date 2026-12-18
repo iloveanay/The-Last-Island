@@ -244,6 +244,7 @@
 
   function completeTool() {
     if (toolType() === 'hammer' && window.Net && Net.active && Net.active()) {
+      if (window.NPC && NPC.take) NPC.take('iron', 1);
       if (window.MpStory) MpStory.giveHammer();
       Net.sendEvent({ t: 'hammer', name: Net.myName() });
       if (window.Game && Game.note) Game.note('Palu selesai ditempa! Siap dipakai memperbaiki perahu.');
@@ -257,6 +258,7 @@
 
   function setBusy(v) {
     active = v;
+    if (stageEl) stageEl.style.display = v ? '' : 'none';
     if (ui) ui.hidden = !v;
     var hud = $('hud');
     if (hud) hud.classList.toggle('forging', v);
@@ -353,6 +355,10 @@
 
     if (kind === 'furnace') {
       if (step > 0) { if (window.Game && Game.note) Game.note('Seng sudah dilebur. Lanjut ke Meja Cetakan!'); return; }
+      if (isP2Hammer && NPC.count('iron') < 1) {
+        if (window.Game && Game.note) Game.note('Butuh 1 seng untuk menempa Palu!');
+        return;
+      }
       if (!isP2Hammer && (NPC.count('iron') < 2 || NPC.count('log') < 2)) {
         if (window.Game && Game.note) Game.note('Butuh 2 seng/besi dan 2 gelondong kayu untuk menempa!');
         return;
