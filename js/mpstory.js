@@ -161,9 +161,14 @@
     ];
   }
 
+  function hasRoleP2() {
+    return !!(window.Net && Net.hasRole && Net.hasRole('p2'));
+  }
+
   function end1Subs(role) {
     var mc = (window.Net && Net.getName('mc')) || 'Penambang';
     var p2 = (window.Net && Net.getName('p2')) || 'Si Terdampar';
+    var withP2 = hasRoleP2();
     if (role === 'mc') {
       return [
         { a: 0.4, b: 4.2, s: 'Aku melangkah masuk ke dalam portal ungu yang menyilaukan...' },
@@ -171,9 +176,27 @@
         { a: 9.8, b: 14.0, s: 'Aku tahu... di pulau itu, mereka juga akan menemukan jalan pulang.' }
       ];
     }
+    if (role === 'p3') {
+      if (withP2) {
+        return [
+          { a: 0.4, b: 4.0, s: mc + ' menghilang ke dalam portal. Seketika getaran gua berhenti.' },
+          { a: 4.4, b: 8.2, s: 'Aku dan ' + p2 + ' berjalan pulang ke rumah tua di tepi pantai.' },
+          { a: 8.6, b: 12.2, s: 'Kami memperbaiki perahu kecil di dermaga hingga layak berlayar.' },
+          { a: 12.5, b: 15.6, s: p2 + ' berlayar menjauh, sementara aku melambaikan tangan penuh haru.' },
+          { a: 16.0, b: 20.2, s: 'Aku kembali menatap permukaan air di dermaga... bayanganku masih menua.' },
+          { a: 20.6, b: 24.5, s: 'Sembilan tahun telah berlalu. Kini aku harus menunggu lagi di rumah tua ini...' }
+        ];
+      }
+      return [
+        { a: 0.4, b: 4.2, s: mc + ' menghilang ke dalam portal. Seketika getaran gua berhenti.' },
+        { a: 4.6, b: 8.4, s: 'Aku berjalan pulang sendirian menuju rumah tua di tepi pantai.' },
+        { a: 8.8, b: 12.8, s: 'Aku menatap permukaan air di dermaga... bayanganku masih menua.' },
+        { a: 13.2, b: 17.0, s: 'Sembilan tahun telah berlalu. Kini aku harus menunggu lagi di rumah tua ini...' }
+      ];
+    }
     return [
       { a: 0.4, b: 4.0, s: mc + ' menghilang ke dalam portal. Seketika getaran gua berhenti.' },
-      { a: 4.4, b: 8.6, s: 'Aku dan ' + (role === 'p3' ? p2 : 'Kakek') + ' berjalan pulang ke rumah tua di tepi pantai.' },
+      { a: 4.4, b: 8.6, s: 'Aku dan Kakek berjalan pulang ke rumah tua di tepi pantai.' },
       { a: 9.0, b: 13.4, s: 'Bersama-sama kami memperbaiki perahu kecil di dermaga hingga layak berlayar.' },
       { a: 13.8, b: 17.5, s: p2 + ' berlayar menjauh, sementara Kakek melambaikan tangan penuh haru.' }
     ];
@@ -238,10 +261,22 @@
       if (mcEnd) { mcEnd.grp.position.set(b.x, fy, b.z + 2.0); mcEnd.grp.rotation.y = 0; }
     } else if (kind === 'end' && endKind === 1 && role !== 'mc') {
       var ey = W.height(dk.x, dk.z) + 0.1;
-      var aP2 = spawnAvatar('p2', 'p2', true, 0);
-      var aP3 = spawnAvatar('p3', 'p3', true, 0);
-      if (aP2) { aP2.grp.position.set(dk.x - 1.0, ey, dk.z + 18); aP2.grp.rotation.y = 0; }
+      var withP2 = hasRoleP2();
+      if (withP2 || role === 'p2') {
+        var aP2 = spawnAvatar('p2', 'p2', true, 0);
+        if (aP2) { aP2.grp.position.set(dk.x - 1.0, ey, dk.z + 18); aP2.grp.rotation.y = 0; }
+      }
+      var aP3 = spawnAvatar('p3', 'p3', role !== 'p3', 0);
       if (aP3) { aP3.grp.position.set(dk.x + 1.0, ey, dk.z + 18); aP3.grp.rotation.y = 0; }
+      if (role === 'p3') {
+        var dzE = dk.z + dk.len - 2;
+        var reflE = spawnAvatar('refl', 'p3', false, 0.45);
+        if (reflE) {
+          reflE.grp.position.set(dk.x, -0.2, dzE + 1.5);
+          reflE.grp.rotation.set(-Math.PI / 2, Math.PI, 0);
+          reflE.grp.visible = false;
+        }
+      }
     } else if (kind === 'end' && endKind === 2) {
       var my = W.height(mn.x, mn.z);
       props.rocks = makeRocks(mn.x, my, mn.z + 2.5);
@@ -270,7 +305,7 @@
       if (role === 'p2') { subs = introP2Subs(); dur = 19.2; }
       else { subs = introP3Subs(); dur = 16.6; }
     } else {
-      if (endKind === 1) { subs = end1Subs(role); dur = role === 'mc' ? 14.5 : 18.0; }
+      if (endKind === 1) { subs = end1Subs(role); dur = role === 'mc' ? 14.5 : (role === 'p3' ? (hasRoleP2() ? 25.0 : 17.5) : 18.0); }
       else { subs = end2Subs(role); dur = role === 'p3' ? 19.0 : 25.6; }
     }
     setupSceneActors(kind, role, endKind || 1);
@@ -376,20 +411,47 @@
         if (W.cineLight) W.cineLight.position.set(b.x + 1.5, fy + 3.0, b.z + 2.5);
       } else if (active.kind === 'end' && active.endKind === 1 && role !== 'mc') {
         var hy = W.height(dk.x, dk.z) + 0.1;
-        if (actors.p2) {
-          var sail = sm(12.2, 17.5, t);
-          actors.p2.grp.position.set(dk.x - 1.0, hy, dk.z + 18 + sail * 10);
-          actors.p2.grp.rotation.y = Math.PI;
-          if (sail > 0.05) animWave(actors.p2, t, 'R');
-          else animWalk(actors.p2, t * 5.5, sm(4.5, 9.0, t) < 1 ? 0.6 : 0);
+        var withP2 = hasRoleP2();
+        var reflAt = role === 'p3' ? (withP2 ? 15.6 : 8.4) : 999;
+        if (t < reflAt) {
+          if (actors.refl) actors.refl.grp.visible = false;
+          if (actors.p2) {
+            var sail = sm(withP2 && role === 'p3' ? 11.8 : 12.2, withP2 && role === 'p3' ? 15.4 : 17.5, t);
+            actors.p2.grp.visible = true;
+            actors.p2.grp.position.set(dk.x - 1.0, hy, dk.z + 18 + sail * 10);
+            actors.p2.grp.rotation.y = Math.PI;
+            if (sail > 0.05) animWave(actors.p2, t, 'R');
+            else animWalk(actors.p2, t * 5.5, sm(4.5, 9.0, t) < 1 ? 0.6 : 0);
+          }
+          if (actors.p3) {
+            actors.p3.grp.position.set(dk.x + (withP2 || role === 'p2' ? 1.0 : 0), hy, dk.z + 18);
+            actors.p3.grp.rotation.y = Math.PI;
+            if (withP2 || role === 'p2') animWave(actors.p3, t, 'L');
+            else animWalk(actors.p3, t * 4.8, sm(4.2, 8.2, t) < 1 ? 0.7 : 0);
+          }
+          cam = [dk.x + 4.8, hy + 2.5, dk.z + 25.5, dk.x, hy + 1.3, dk.z + 18.5];
+          if (W.cineLight) W.cineLight.position.set(dk.x + 3, hy + 4.2, dk.z + 24);
+        } else {
+          // Callback cutscene awal Kakek: menatap pantulan dirinya yang menua di air dermaga
+          var dzE = dk.z + dk.len - 2;
+          if (actors.p2) actors.p2.grp.visible = false;
+          if (actors.p3) {
+            actors.p3.grp.position.set(dk.x, hy, dzE - 0.6);
+            actors.p3.grp.rotation.y = Math.PI;
+            actors.p3.armL.rotation.x = 0.05;
+            actors.p3.armR.rotation.x = 0.05;
+            actors.p3.armL.rotation.z = 0;
+            actors.p3.armR.rotation.z = 0;
+            actors.p3.headGrp.rotation.x = 0.34 + Math.sin(t * 1.1) * 0.05;
+            actors.p3.bodyGrp.position.y = Math.sin(t * 2.0) * 0.015;
+          }
+          if (actors.refl) {
+            actors.refl.grp.visible = true;
+            actors.refl.grp.position.y = -0.22 + Math.sin(t * 2.5) * 0.03;
+          }
+          cam = [dk.x + 2.8, hy + 2.3, dzE - 2.6, dk.x, hy + 0.75, dzE + 1.8];
+          if (W.cineLight) W.cineLight.position.set(dk.x + 2, hy + 3.7, dzE - 1);
         }
-        if (actors.p3) {
-          actors.p3.grp.position.set(dk.x + 1.0, hy, dk.z + 18);
-          actors.p3.grp.rotation.y = Math.PI;
-          animWave(actors.p3, t, 'L');
-        }
-        cam = [dk.x + 4.8, hy + 2.5, dk.z + 25.5, dk.x, hy + 1.3, dk.z + 18.5];
-        if (W.cineLight) W.cineLight.position.set(dk.x + 3, hy + 4.2, dk.z + 24);
       } else if (active.kind === 'end' && active.endKind === 2) {
         var my = W.height(mn.x, mn.z);
         var lu = sm(3.8, 5.6, t);
