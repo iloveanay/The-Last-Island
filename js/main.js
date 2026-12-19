@@ -260,13 +260,7 @@
   (function loop(now) {
     var raw = (now - last) / 1000, t = (now - t0) / 1000, dt = Math.min(raw, 0.1);
     last = now;
-    // Penyesuaian otomatis: kalau HP kewalahan, turunkan ketajaman sedikit supaya gerakan tetap halus; naikkan lagi bila lega
-    fpsAvg += (Math.min(raw, 0.25) - fpsAvg) * 0.05; adaptT += dt;
-    if (adaptT > 2) {
-      adaptT = 0;
-      if (fpsAvg > 0.028 && prCur > 0.7) { prCur = Math.max(0.7, prCur - 0.15); renderer.setPixelRatio(prCur); }
-      else if (fpsAvg < 0.02 && prCur < prMax) { prCur = Math.min(prMax, prCur + 0.1); renderer.setPixelRatio(prCur); }
-    }
+    // Resolusi dikunci tajam sesuai pengaturan kualitas pemain (tidak diturunkan otomatis agar grafik tidak makin burik)
     if (menuMode) {
       var a = t * 0.06;
       camera.position.set(Math.cos(a) * 100, 26 + Math.sin(t * 0.2) * 3, Math.sin(a) * 100);
