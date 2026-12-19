@@ -311,10 +311,52 @@
     lamp(x + 6.5, z + 7);
     // Tempat menempa beliung di belakang rumah Kakek
     var fx = x, fz = z - 8.2, fh = H(fx, fz);
-    // 1. Tungku peleburan (kiri)
-    Fl.box(fx - 3.0, fh, fz - 0.7, fx - 1.6, fh + 1.1, fz + 0.7, 0x45494e, 1, false);
-    Fl.box(fx - 2.6, fh + 1.1, fz - 0.3, fx - 2.0, fh + 2.2, fz + 0.3, 0x35393e, 0, false);
-    Fl.box(fx - 2.65, fh + 0.25, fz + 0.65, fx - 1.95, fh + 0.75, fz + 0.76, 0xff6418, 0);
+    // 1. Tungku peleburan silinder realistis abu-abu (seperti furnace pelebur logam asli)
+    var fgGrp = new THREE.Group();
+    fgGrp.position.set(fx - 2.3, fh, fz);
+    var mShell = new THREE.MeshLambertMaterial({ color: 0x6c7178 });
+    var mBand = new THREE.MeshLambertMaterial({ color: 0x34383d });
+    var mBrick = new THREE.MeshLambertMaterial({ color: 0x9b8970 });
+    var mCru = new THREE.MeshLambertMaterial({ color: 0x26292e, side: THREE.DoubleSide });
+    var mGlow = new THREE.MeshBasicMaterial({ color: 0xff5e12 });
+    // Badan silinder luar abu-abu + undakan bawah
+    var baseCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.94, 0.28, 20), mBand);
+    baseCyl.position.y = 0.14; fgGrp.add(baseCyl);
+    var bodyCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.78, 0.84, 0.96, 20), mShell);
+    bodyCyl.position.y = 0.72; fgGrp.add(bodyCyl);
+    // Sabuk besi pengikat
+    [0.42, 0.98].forEach(function (by) {
+      var bnd = new THREE.Mesh(new THREE.TorusGeometry(0.81, 0.035, 8, 22), mBand);
+      bnd.rotation.x = Math.PI / 2; bnd.position.y = by; fgGrp.add(bnd);
+    });
+    // Cincin bata tahan api di mulut atas + lubang bara
+    var brickRing = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.15, 10, 22), mBrick);
+    brickRing.rotation.x = Math.PI / 2; brickRing.position.y = 1.2; fgGrp.add(brickRing);
+    var coalDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.08, 18), mGlow);
+    coalDisc.position.y = 1.1; fgGrp.add(coalDisc);
+    // Tabung kecil (crucible) di tengah tungku + 3 lengan penyangga besi
+    var inCru = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 0.5, 16, 1, true), mCru);
+    inCru.position.y = 1.24; fgGrp.add(inCru);
+    var inCruRim = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.035, 7, 16), mBand);
+    inCruRim.rotation.x = Math.PI / 2; inCruRim.position.y = 1.49; fgGrp.add(inCruRim);
+    for (var bi = 0; bi < 3; bi++) {
+      var ba = (bi / 3) * Math.PI * 2;
+      var arm = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.05, 0.07), mBand);
+      arm.position.set(Math.cos(ba) * 0.48, 1.27, Math.sin(ba) * 0.48);
+      arm.rotation.y = -ba; fgGrp.add(arm);
+    }
+    // Lubang angin/abu di bawah depan dengan bara menyala
+    var ashArch = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 0.22, 10), mGlow);
+    ashArch.rotation.x = Math.PI / 2; ashArch.position.set(0, 0.34, 0.78); fgGrp.add(ashArch);
+    // Pipa cerobong besi samping belakang
+    var pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 1.35, 12), mBand);
+    pipe.position.set(-0.62, 1.32, -0.52); fgGrp.add(pipe);
+    // Tutup tungku terbuka miring di belakang
+    var lid = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.1, 18), mShell);
+    lid.position.set(0, 1.88, -0.78); lid.rotation.x = 1.25; fgGrp.add(lid);
+    var lidIn = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.04, 16), mBrick);
+    lidIn.position.set(0, 1.87, -0.72); lidIn.rotation.x = 1.25; fgGrp.add(lidIn);
+    group.add(fgGrp);
     // 2. Meja cetakan / paron (tengah)
     Wd.box(fx - 0.75, fh, fz - 0.55, fx + 0.75, fh + 0.8, fz + 0.55, 0x6b4a2b, 1, false);
     Fl.box(fx - 0.55, fh + 0.8, fz - 0.35, fx + 0.55, fh + 0.95, fz + 0.35, 0x3a3f45, 0, false);
